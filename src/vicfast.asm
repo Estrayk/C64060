@@ -8,7 +8,7 @@
 	xdef	_v_sprites
 	xdef	_c64_read
 	xdef	_c64_write
-	xref	_c64_rd,_c64_wr,_vic_idle
+	xref	_c64_rd,_c64_wr,_vic_idle,_vic_flatch,_vic_lut,_v_lutN,_v_lutS,_v_lutC,_v_lutT
 	xref	_C,_vic_sync_c,_vic_halt_c,_vic_fastline,_vic_setup,_vic_latch
 	xref	_vic_sprsetup,_vic_touch,_vic_hit,_vic_raise,_v_line,_v_sprite,_v_diff
 	include	"offs.i"
@@ -285,6 +285,7 @@ ln5:	tst.l	d6
 	moveq	#1,d0
 	move.l	d0,VDISPLAY(a5)
 	move.l	d0,VLATCH(a5)
+	move.l	d0,VFLATCH(a5)
 	tst.b	VMOK(a5)
 	bne.b	ln6
 	; the characters: sprbase is 1016 bytes after the screen
@@ -363,8 +364,86 @@ dr0a:	jsr	_vic_idle
 dr0c:	move.l	VVLP(a5),a6
 	move.l	VIDLE8(a5),12(a6)
 	move.l	VIDLE320(a5),16(a6)
-	bra.b	dr1b
-dr0b:	move.l	VLATCH(a5),d0
+	bra.w	dr1b
+dr0b:	tst.b	VDISP(a5)		; only characters, no sprites, nothing written?
+	bne.w	dr0e
+	tst.l	VNLOG(a5)
+	bne.w	dr0e
+	move.l	VLUTMODE(a5),d1
+	beq.w	dr0e
+	bpl.b	lu0
+	jsr	_vic_lut		; the colours are not the same
+	move.l	VLUTMODE(a5),d1
+	beq.w	dr0e
+lu0:
+	cmp.l	VFMODE(a5),d1
+	bne.b	lu1
+	tst.l	VFLATCH(a5)
+	beq.b	lu2
+lu1:	jsr	_vic_flatch
+lu2:	move.l	VFONTBASE(a5),a0
+	add.l	VRC(a5),a0
+	lea	VLV(a5),a4
+	move.l	a0,4(a4)
+	move.b	#$ff,(VSOLID,a5,d7.l)
+	move.l	VSHADOW(a5),d0		; straight to the copy of the screen?
+	beq.b	lu5
+	tst.l	VWIDE(a5)
+	beq.b	lu5
+	lea	(VHOT,a5,d7.l),a3
+	tst.b	(a3)
+	bne.b	lu4			; it changed the last time: it is better in two steps
+	move.l	d7,d3
+	sub.l	VTOP(a5),d3
+	cmp.l	VHEIGHT(a5),d3
+	bcc.w	post
+	move.l	d3,d1
+	lsl.l	#2,d1
+	add.l	d3,d1
+	move.l	VCHANGED(a5),a0
+	lsl.l	#5,d1
+	lea	(a0,d3.l*2),a0
+	add.l	d1,d0
+	move.l	a0,12(a4)
+	move.l	d0,8(a4)
+	move.l	a4,-(sp)
+	tst.l	16(a4)
+	bne.b	lu3
+	jsr	_v_lutC
+	bra.b	lu3b
+lu3:	jsr	_v_lutT
+lu3b:	addq.l	#4,sp
+	move.l	12(a4),a0
+	move.w	(a0),d0
+	cmp.w	#$ff,d0			; a lot of it
+	shi	(a3)
+	bra.w	post
+lu4:	subq.b	#1,(a3)			; but look again now and then
+	and.b	#$87,(a3)
+lu5:	move.l	VLBUF(a5),a0
+	lea	16(a0),a0
+	move.l	a0,8(a4)
+	move.l	a4,-(sp)
+	tst.l	16(a4)
+	bne.b	lu6
+	jsr	_v_lutN
+	bra.b	lu7
+lu6:	jsr	_v_lutS
+lu7:	addq.l	#4,sp
+	tst.l	VSHADOW(a5)
+	bne.w	dr1d
+	move.l	VLBUF(a5),a2		; for the tests: somebody wants the sides too
+	move.l	VBORD(a5),d2
+	move.l	d2,(a2)
+	move.l	d2,4(a2)
+	move.l	d2,8(a2)
+	move.l	d2,12(a2)
+	move.l	d2,44*4(a2)
+	move.l	d2,45*4(a2)
+	move.l	d2,46*4(a2)
+	move.l	d2,47*4(a2)
+	bra.w	dr1d
+dr0e:	move.l	VLATCH(a5),d0
 	or.l	VIDLE(a5),d0
 	beq.b	dr1
 	jsr	_vic_latch
@@ -456,7 +535,11 @@ ul1:	move.w	(a0)+,d0
 	cmp.b	#$24,d2
 	bhi.b	ul3
 	cmp.b	#$20,d2
-	bcc.b	ul2
+	beq.b	ul2
+	bcs.b	ul3
+	moveq	#-1,d0
+	move.l	d0,VLUTMODE(a5)
+	bra.b	ul2
 ul3:	clr.l	VSPROK(a5)
 ul2:	subq.l	#1,d1
 	bne.b	ul1

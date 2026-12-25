@@ -29,6 +29,8 @@ struct vic {
 	int bafrom;
 	u8 bpx[384]; u8 ysel[256], ylin[256]; u8 solid[LINES], ends, always, mok, hard;     /* hard: the log has something that vicfast.asm can not do */
 	void *wl;
+	/* vlut.asm: 0 = no, 1 = characters, 2 = with multicolour */
+	int lutmode, lutkey, lutn, flatch, fmode, (*lut)[2]; u32 *fcells; struct { u32 *cells; const u8 *font; u32 *dst; u16 *changed; u32 scroll, bg; } lv; u8 hot[LINES];
 	/* ready for vicfast.asm: they are good until a register is different */
 	u8 kind[LINES];         /* not 0: something is special on that line */
 	const u8 *fontbase, *bmpbase, *sprbase; u32 *lbuf, *fg, *spm; void *vl; u32 bord; int xs, wide, vcmax; const u8 *idleptr, *idle8, *idle320; int idleval;

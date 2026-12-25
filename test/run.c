@@ -22,7 +22,10 @@ static int start(const char *n)
 static void text(void) { int y, x; for (y = 0; y < 25; y++) { char b[41]; for (x = 0; x < 40; x++) { int c = C.ram[1024 + y * 40 + x] & 127; b[x] = c < 32 ? c + 64 : c < 96 ? c : ' '; } b[40] = 0; for (x = 39; x >= 0 && b[x] == ' '; x--) b[x] = 0; if (b[0]) puts(b); } }
 static void boot(void) { while (C.clk < 2600000) c64_line(); }
 /* for the profiler: one frame, drawn as on the Amiga */
-static u32 shadow[312][40];
+static u32 shadow[312][40], screen[312][40]; static u16 changed[312];
+static void direct(void) { C.v.shadow = shadow[0]; C.v.changed = changed; C.v.top = 0; C.v.height = 312; }
+/* only the blocks that it says are different go to the screen */
+static void send(void) { int y, b; for (y = 0; y < 312; y++) if (changed[y]) { for (b = 0; b < 10; b++) if (changed[y] >> (9 - b) & 1) memcpy(screen[y] + b * 4, shadow[y] + b * 4, 16); changed[y] = 0; } }
 int v_diff(const u32 *, u32 *);
 static void diff(int y, const u32 *c) { v_diff(c + 4, shadow[y]); }
 static void scenes(void) { static int sc = -1, i; if (getenv("SCENE") && C.ram[0x2f0] != sc) printf("frame %d scene %d\n", i, sc = C.ram[0x2f0]); i++; }
@@ -34,12 +37,12 @@ int main(int c, char **v)
 	C.v.show = c > 2 && strcmp(v[3], "-") ? show : 0;
 	C.testing = !getenv("NOTEST"); C.single = !getenv("BATCH");
 	boot();
-	if (c > 4 && !strcmp(v[2], "bench")) { int i, n = atoi(v[4]); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; memset(C.v.solid, 255, sizeof C.v.solid);
-		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; scenes(); bench_frame(); }
+	if (c > 4 && !strcmp(v[2], "bench")) { int i, n = atoi(v[4]); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); memset(C.v.solid, 255, sizeof C.v.solid);
+		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; scenes(); bench_frame(); memset(changed, 0, sizeof changed); }
 		printf("%u slow of %u\n", C.v.slow, C.v.frames * 312); return 0; }
 	if (c > 7 && !strcmp(v[2], "film")) {   /* film prg from to out always: the shadow of each frame, as on the Amiga */
-		int i, a = atoi(v[4]), n = atoi(v[5]); FILE *f = fopen(v[6], "wb"); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; memset(C.v.solid, 255, sizeof C.v.solid); C.v.always = atoi(v[7]); C.single = getenv("BATCH") == 0;
-		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; if (getenv("NOKEYS")) { C.joy1 = C.joy2 = 255; C.keys[7] = 0; } else if (i > 1500 && i / 40 % 5 < 4) C.joy2 &= ~(1 << i / 40 % 5); if (getenv("TRACE") && i >= a) { int q, z; u32 h; for (q = 0; q < 312; q++) { c64_line(); for (z = h = 0; z < 16384; z++) h = h * 31 + ((u32 *)C.ram)[z]; printf("%d.%d clk %u pc %04x a %02x x %02x y %02x cia %d irq %02x ss %02x sb %02x ram %08x\n", i, C.v.raster, C.clk, C.cpu.pc, C.cpu.a, C.cpu.x, C.cpu.y, C.c1.t[0].cnt, C.v.irq, C.v.coll_ss, C.v.coll_sb, h); } } else { clock_t t0 = clock(); u32 k0 = C.clk; bench_frame(); if (getenv("SLOWF") && clock() - t0 > 60000) printf("frame %d: %d ms, %u cycles, pc %04x\n", i, (int)((clock() - t0) / 1000), C.clk - k0, C.cpu.pc); } if (i >= a) fwrite(shadow, 1, sizeof shadow, f); }
+		int i, a = atoi(v[4]), n = atoi(v[5]); FILE *f = fopen(v[6], "wb"); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); memset(C.v.solid, 255, sizeof C.v.solid); C.v.always = atoi(v[7]); C.single = getenv("BATCH") == 0;
+		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; if (getenv("NOKEYS")) { C.joy1 = C.joy2 = 255; C.keys[7] = 0; } else if (i > 1500 && i / 40 % 5 < 4) C.joy2 &= ~(1 << i / 40 % 5); if (getenv("TRACE") && i >= a) { int q, z; u32 h; for (q = 0; q < 312; q++) { c64_line(); for (z = h = 0; z < 16384; z++) h = h * 31 + ((u32 *)C.ram)[z]; printf("%d.%d clk %u pc %04x a %02x x %02x y %02x cia %d irq %02x ss %02x sb %02x ram %08x\n", i, C.v.raster, C.clk, C.cpu.pc, C.cpu.a, C.cpu.x, C.cpu.y, C.c1.t[0].cnt, C.v.irq, C.v.coll_ss, C.v.coll_sb, h); } } else { clock_t t0 = clock(); u32 k0 = C.clk; bench_frame(); if (getenv("SLOWF") && clock() - t0 > 60000) printf("frame %d: %d ms, %u cycles, pc %04x\n", i, (int)((clock() - t0) / 1000), C.clk - k0, C.cpu.pc); } send(); if (i >= a) fwrite(screen, 1, sizeof screen, f); }
 		fclose(f); return 0; }
 	if (c > 2 && !strcmp(v[2], "games")) {  /* names on stdin; pictures in v[3] every 8 seconds, with some keys now and then */
 		char n[400]; int st, id = 0; C.testing = 0;
