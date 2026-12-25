@@ -24,9 +24,9 @@ struct cpu6502 {
 	unsigned int idle[4];   /* internal, with IDLE_SKIP */
 	unsigned int idled;     /* not 0: waiting in a loop; clear it when what it waits for may have changed */
 	unsigned int idleskip;  /* cycles skipped so far */
-	/* MEM_MODE 3, for $A000, $B000 ... $F000 */
-	unsigned int rdmap[6];  /* where to read: distance from mem, or 1 = I/O */
-	unsigned int pcmap[6];  /* where to run code from */
+	/* MEM_MODE 3, for $8000, $9000 ... $F000 */
+	unsigned int rdmap[8];  /* where to read: distance from mem (times 65536), or 1 = I/O */
+	unsigned int pcmap[8];  /* where to run code from */
 	unsigned char io;       /* writes to $D000-$DFFF are I/O */
 	unsigned char noint;    /* internal */
 	unsigned char brtk, intf; /* how the last run ended; the caller clears them */
@@ -34,6 +34,8 @@ struct cpu6502 {
 
 /* Runs until cycles <= 0. The overshoot stays in cycles: add the next slice. */
 void cpu6502_run(struct cpu6502 *ctx);
+void cpuc_run(struct cpu6502 *ctx);     /* the same with a cartridge at $8000 (CART=1) */
+void cpuf_run(struct cpu6502 *ctx);     /* and when its flash can be written (CART=2) */
 void cpu6502_getp(struct cpu6502 *ctx); /* internal flags -> p */
 void cpu6502_setp(struct cpu6502 *ctx); /* p -> internal flags; also after reset */
 

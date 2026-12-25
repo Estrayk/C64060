@@ -13,7 +13,7 @@ static void steals(void)
 {
 	struct vic *v = &C.v; u32 l = v->t - (v->cyc - 1); int k, x = C.clk - l, dma = v->dma, y = v->raster + (v->cyc == 1);
 	nbl = 0; if (y == LINES) y = 0;
-	if (x < 11) for (k = 3; k < 8; k++) if (dma >> k & 1) addsteal(l + 2 * k - 9, l + 2 * k - 4);
+	if (x < 11) for (k = x < 0 ? 0 : 3; k < 8; k++) if (dma >> k & 1) addsteal(l + 2 * k - 9, l + 2 * k - 4);
 	if (x < 54 && isbad(y)) { int s = v->bafrom != 99 ? v->bafrom - 1 : x > 11 ? x : 11; addsteal(l + s, l + 54); }
 	if (v->cyc < 16) dma &= ~(v->ends & v->expf);     /* their last line ends in cycle 16 */
 	if (v->cyc < 56 && (k = v->r[0x15] & v->ysel[y & 255])) dma |= k;    /* on in cycle 55 */
@@ -47,14 +47,15 @@ u32 c64_time(void)
 	if (C.stepping && (s32)(e - C.st_from) > 0) { int left = st_left; if (st_left) st_left--; return stretch(e - C.st_from, left, 0) - 1; }
 	return e - 1;
 }
-static void bank(void)
+void bank(void)
 {
 	int p = (C.port | ~C.ddr) & 7, i; struct cpu6502 *u = &C.cpu;
-	for (i = 0; i < 6; i++) u->rdmap[i] = u->pcmap[i] = 0;
-	if ((p & 3) == 3) for (i = 0; i < 2; i++) u->rdmap[i] = u->pcmap[i] = 65536;
-	if (p & 2) for (i = 4; i < 6; i++) u->rdmap[i] = u->pcmap[i] = 65536;
+	for (i = 0; i < 8; i++) u->rdmap[i] = u->pcmap[i] = 0;
+	if ((p & 3) == 3) for (i = 2; i < 4; i++) u->rdmap[i] = u->pcmap[i] = 65536;
+	if (p & 2) for (i = 6; i < 8; i++) u->rdmap[i] = u->pcmap[i] = 65536;
 	u->io = 0;
-	if (p & 3) { if (p & 4) { u->rdmap[3] = 1; u->io = 1; } else u->rdmap[3] = u->pcmap[3] = 65536; }
+	if (p & 3) { if (p & 4) { u->rdmap[5] = 1; u->io = 1; } else u->rdmap[5] = u->pcmap[5] = 65536; }
+	if (C.cart.type >= 0) { void (*o)(struct cpu6502 *) = C.core; cart_map(p); if (o != C.core) c64_resched(); }
 	/* bits 3, 6 and 7 have nothing on the outside and keep their charge */
 	C.float_ = (C.float_ & ~C.ddr) | (C.port & C.ddr);
 	C.ram[0] = C.ddr; C.ram[1] = (C.port & C.ddr) | (~C.ddr & 0x17) | (~C.ddr & 0xc8 & C.float_);
@@ -70,12 +71,13 @@ static int pbtimers(struct cia *c, int v)
 static int rd(int a)
 {
 	u32 t = c64_time();
+	if (a < 0xd000) return cart_id(a);
 	if (a < 0xd400) return vic_read(a, t);
 	if (a < 0xd800) { C.rnd = C.rnd * 1103515245 + 12345; a &= 31; return a == 0x1b ? (C.rnd >> 16) & 255 : a == 0x1c ? 0 : a >= 0x19 && a < 0x1b ? 0xff : 0; }
 	if (a < 0xdc00) return C.colram[a & 1023] | (C.rnd >> 8 & 0xf0);
 	if (a < 0xdd00) { a &= 15; if (a == 0) { cia_sync(&C.c1, t); return c1pa(); } if (a == 1) { cia_sync(&C.c1, t); return pbtimers(&C.c1, c1pb()); } if (a == 2) return C.c1.ddra; if (a == 3) return C.c1.ddrb; return cia_read(&C.c1, a, t); }
 	if (a < 0xde00) { a &= 15; if (a == 0) { u8 o = C.c2.pra | ~C.c2.ddra; return (o & 0x3f) | (o & 0x10 ? 0 : 0x40) | (o & 0x20 ? 0 : 0x80); } if (a == 1) { cia_sync(&C.c2, t); return pbtimers(&C.c2, C.c2.prb | ~C.c2.ddrb); } if (a == 2) return C.c2.ddra; if (a == 3) return C.c2.ddrb; return cia_read(&C.c2, a, t); }
-	return 0xff;
+	return a < 0xe000 && a >= 0xde00 ? cart_read(a) : cart_id(a);
 }
 static void wr(int a, int v)
 {
@@ -86,10 +88,12 @@ static void wr(int a, int v)
 		else if (d >= 0xd000 && d < 0xd400 && (d & 63) >= 0x1e && (d & 63) <= 0x1f) vic_read(d, t - 1);
 	}
 	if (a < 2) { if (a) C.port = v; else C.ddr = v; bank(); return; }
+	if (a < 0xa000 || a >= 0xe000) { cart_flash(a, v); return; }
 	if (a < 0xd400) { vic_write(a, v, t); return; }
 	if (a < 0xd800) { if (a == 0xd7ff && C.testing) { C.exitcode = v; C.cpu.cycles = 0; C.end = t + 1; } C.sid[a & 31] = v; return; }
 	if (a < 0xdc00) { C.colram[a & 1023] = v & 15; return; }
 	if (a < 0xdd00) { cia_write(&C.c1, a, v, t); return; }
+	if (a >= 0xde00) { cart_write(a, v); return; }
 	if (a < 0xde00) { cia_write(&C.c2, a, v, t); if ((a & 15) == 0 || (a & 15) == 2) vic_bank(~(C.c2.pra | ~C.c2.ddra) & 3, t); }
 }
 /* from a handler: something about interrupts or the bus is different; end the slice */
@@ -118,9 +122,9 @@ static void tables(void)
 	}
 }
 #ifdef CSCHED
-static int peek(int a) { return a >= 0xa000 && !(C.cpu.pcmap[(a >> 12) - 10] & 1) ? C.ram[a + C.cpu.pcmap[(a >> 12) - 10]] : C.ram[a]; }
+static int peek(int a) { return a >= 0x8000 && !(C.cpu.pcmap[(a >> 12) - 8] & 1) ? C.ram[a + C.cpu.pcmap[(a >> 12) - 8]] : C.ram[a]; }
 
-static void run(int n) { C.cpu.brtk = C.cpu.intf = 0; C.end = C.clk + n; C.cpu.cycles = n; cpu6502_run(&C.cpu); C.clk = C.end - C.cpu.cycles; }
+static void run(int n) { C.cpu.brtk = C.cpu.intf = 0; C.end = C.clk + n; C.cpu.cycles = n; C.core(&C.cpu); C.clk = C.end - C.cpu.cycles; }
 
 #endif
 /* Cycles that the CPU has done since t. The ones that the VIC took do not
@@ -149,7 +153,7 @@ u32 c64_lines(void)
 	C.cpu.irq = irq;
 	if (C.restore && !C.nmi_old && !C.c2.line) { C.nmi_t = C.clk; C.nmi = 1; } C.nmi_old = C.restore;
 	if (C.nmi) { d = since(C.nmi_t);
-		if (C.cpu.intf && d >= 4) { u8 *v = C.ram + 0xfffa + C.cpu.rdmap[5]; C.cpu.pc = v[0] | v[1] << 8; C.nmi = 0; }        /* it takes over the vector */
+		if (C.cpu.intf && d >= 4) { u8 *v = C.ram + 0xfffa + C.cpu.rdmap[7]; C.cpu.pc = v[0] | v[1] << 8; C.nmi = 0; }        /* it takes over the vector */
 		else if (C.cpu.intf && d >= 2) n = 1;
 		else if (d >= w) { C.cpu.nmi = 1; C.nmi = 0; } else if (w - d < n) n = w - d; }
 	a = C.c1.nxt - C.clk; if ((s32)a < n) n = a; a = C.c2.nxt - C.clk; if ((s32)a < n) n = a;
@@ -209,9 +213,9 @@ void c64_line(void)
 
 void c64_reset(void)
 {
-	C.ddr = 0; C.port = 0x37; bank(); C.exitcode = -1; C.joy1 = C.joy2 = 0xff;
+	C.ddr = 0; C.port = 0x37; C.core = cpu6502_run; if (C.cart.type >= 0) cart_reset(); bank(); C.exitcode = -1; C.joy1 = C.joy2 = 0xff;
 	cia_reset(&C.c1); cia_reset(&C.c2); vic_reset();
-	C.cpu.s = 0x1ff; C.cpu.p = 0x24; C.cpu.halt = 0; C.cpu.irq = C.cpu.nmi = 0; C.nmi = C.nmi_old = 0; C.cpu.pc = C.ker[0x1ffc] | C.ker[0x1ffd] << 8; cpu6502_setp(&C.cpu);
+	C.cpu.s = 0x1ff; C.cpu.p = 0x24; C.cpu.halt = 0; C.cpu.irq = C.cpu.nmi = 0; C.nmi = C.nmi_old = 0; { u8 *v = C.ram + 0xfffc + C.cpu.rdmap[7]; C.cpu.pc = v[0] | v[1] << 8; } cpu6502_setp(&C.cpu);
 	memset(C.sid, 0, 32); C.evok = C.blok = 0;
 }
 int c64_init(const u8 *bas, const u8 *ker, const u8 *chr)
@@ -221,6 +225,6 @@ int c64_init(const u8 *bas, const u8 *ker, const u8 *chr)
 	C.ram = (u8 *)(((unsigned long)C.base + 255) & ~255UL); C.bas = bas; C.ker = ker; C.chr = chr;
 	for (i = 0; i < 65536; i++) C.ram[i] = (i >> 7 & 1) ? 0xff : 0;
 	memset(C.ram + 65536, 0, 65536); memcpy(C.ram + 65536 + 0xa000, bas, 8192); memcpy(C.ram + 65536 + 0xd000, chr, 4096); memcpy(C.ram + 65536 + 0xe000, ker, 8192);
-	C.cpu.mem = C.ram; C.cpu.read = rd; C.cpu.write = wr; C.rnd = 1;
+	C.cart.type = -1; C.cpu.mem = C.ram; C.cpu.read = rd; C.cpu.write = wr; C.rnd = 1;
 	c64_reset(); return 1;
 }

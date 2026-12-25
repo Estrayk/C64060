@@ -94,14 +94,30 @@ IDLEDL	equ	72		; l  cycles between the last two times
 IDLED	equ	76		; l  cycles per round if we are waiting there, or 0
 IDLESK	equ	80		; l  cycles skipped so far (not with ATARI800)
 
-; with MEM_MODE 3, six longs each, for $A000, $B000 ... $F000
+; with MEM_MODE 3, eight longs each, for $8000, $9000 ... $F000
 RDMAP	equ	84		; distance from mem to read from; 1 = I/O
-PCMAP	equ	108		; the same to run code from
-IOON	equ	132		; b  not 0: writes to $Dxxx are I/O
-NOINT	equ	133		; b  internal: ended after CLI/PLP, one more opcode before an IRQ
-BRTK	equ	134		; b  ended with a taken branch in the same page: it looks for
+PCMAP	equ	116		; the same to run code from
+IOON	equ	148		; b  not 0: writes to $Dxxx are I/O
+NOINT	equ	149		; b  internal: ended after CLI/PLP, one more opcode before an IRQ
+BRTK	equ	150		; b  ended with a taken branch in the same page: it looks for
 				;    interrupts one cycle before the others
-INTF	equ	135		; b  ended with BRK or an interrupt: does not look for them
+INTF	equ	151		; b  ended with BRK or an interrupt: does not look for them
+
+; CART: 0 = $0000-$9FFF is always RAM; 1 = $8000-$9FFF may be a cartridge;
+; 2 = and writes to it, and to $E000 up, go to ctx->write (to program its flash)
+	ifnd	CART
+CART	equ	0
+	endif
+	ifeq	CART
+RDLO	equ	$a000
+	else
+RDLO	equ	$8000
+	endif
+	ifeq	CART-2
+WRLO	equ	$8000
+	else
+WRLO	equ	$d000
+	endif
 
 ; Register use between opcodes
 ;	d0	opcode, bits 8-31 zero
@@ -202,7 +218,7 @@ RDCHK	macro				; label of the I/O path
 	beq.w	\1
 	endif
 	ifeq	MEM_MODE-3
-	cmp.w	#$a000,d7
+	cmp.w	#RDLO,d7
 	bcc.w	\1
 	endif
 	endm
@@ -217,7 +233,7 @@ WRCHK	macro				; label of the I/O or ROM path
 	bne.w	\1
 	endif
 	ifeq	MEM_MODE-3
-	cmp.w	#$d000,d7
+	cmp.w	#WRLO,d7
 	bcc.w	\1
 	endif
 	endm
@@ -247,7 +263,7 @@ ROMCHK	macro
 rk\@:
 	endif
 	ifeq	MEM_MODE-3
-	cmp.w	#$a000,d7
+	cmp.w	#RDLO,d7
 	bcs.s	rk\@
 	bsr.w	PCBANK
 rk\@:
@@ -903,6 +919,13 @@ _cpu6502_run:
 	ROMCHK
 	movem.l	FNZ(a6),d1-d5/a3
 	lea	(a5,d7.l),a2
+	ifeq	MEM_MODE-3
+	lea	OPTAB,a3		; there is more than one core (CART): each has its table
+	btst	#3,RP(a6)
+	beq.b	rk1
+	lea	OPTABD,a3
+rk1:
+	endif
 	moveq	#0,d0
 	moveq	#0,d7
 	tst.l	d6
@@ -1197,7 +1220,7 @@ INTR:
 	endif
 	moveq	#0,d7
 	ifeq	MEM_MODE-3
-	add.l	RDMAP+20(a6),a1
+	add.l	RDMAP+28(a6),a1
 	endif
 	move.w	(a5,a1.l),d7
 	ror.w	#8,d7
@@ -1226,7 +1249,7 @@ HWREAD:
 	move.l	d7,d0
 	lsr.l	#8,d0
 	lsr.l	#4,d0
-	move.l	(RDMAP-40,a6,d0.l*4),d0
+	move.l	(RDMAP-32,a6,d0.l*4),d0
 	btst	#0,d0
 	bne.s	hrio
 	add.l	d7,d0
@@ -1299,6 +1322,14 @@ HWWRITE:
 	ifeq	MEM_MODE-3
 	cmp.w	#2,d7
 	bcs.s	hwport
+	ifeq	CART-2
+	cmp.w	#$8000,d7
+	bcs.s	hwram
+	cmp.w	#$a000,d7
+	bcs.s	hwio
+	cmp.w	#$e000,d7
+	bcc.s	hwio
+	endif
 	cmp.w	#$d000,d7
 	bcs.s	hwram
 	cmp.w	#$e000,d7
@@ -1345,19 +1376,19 @@ hw1:	moveq	#0,d7
 	ifeq	MEM_MODE-3
 REBANK:	sub.l	a5,a2
 	move.w	a2,d7
-	cmp.w	#$a000,d7
+	cmp.w	#RDLO,d7
 	bcs.s	rb1
 	bsr.s	PCBANK
 rb1:	lea	(a5,d7.l),a2
 	moveq	#0,d7
 	rts
 
-; d7 = address from $A000 up -> distance from a5 to its code
+; d7 = address from RDLO up -> distance from a5 to its code
 PCBANK:	move.l	d0,-(sp)
 	move.l	d7,d0
 	lsr.l	#8,d0
 	lsr.l	#4,d0
-	add.l	(PCMAP-40,a6,d0.l*4),d7
+	add.l	(PCMAP-32,a6,d0.l*4),d7
 	move.l	(sp)+,d0
 	rts
 	endif
@@ -2134,7 +2165,7 @@ op_00	equ	OPBRK
 op_6c:	move.w	(a2),d7			; JMP (abs), with the page wrap bug
 	ror.w	#8,d7
 	ifeq	MEM_MODE-3
-	cmp.w	#$a000,d7
+	cmp.w	#RDLO,d7
 	bcs.s	jm1
 	bsr.w	PCBANK
 jm1:

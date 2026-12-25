@@ -28,7 +28,7 @@
 #include "../src/c64.h"
 
 #define NAME "C64060"
-#define VERSION "0.2"
+#define VERSION "0.3"
 static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (25.12.2026)";
 void v_c2p(const u32 *, u32 *, u32 *, u32 *, u32 *, int);
 int v_diff(const u32 *, u32 *);
@@ -156,6 +156,29 @@ static UBYTE *load(const char *n, LONG *z)
 	if (s > 0 && (p = AllocVec(s, MEMF_ANY)) && Read(f, p, s) != s) { FreeVec(p); p = 0; }
 	Close(f); *z = s; return p;
 }
+/* What a game writes in the flash of an EasyFlash goes to Saves/<cartridge>.sav:
+ * only the parts that are not as they were. chip, bank, 8K */
+static void savename(char *b, const char *path) { char *p; strcpy(b, "PROGDIR:Saves/"); strncat(b, (char *)FilePart((STRPTR)path), 80); if ((p = strrchr(b, '.'))) *p = 0; strcat(b, ".sav"); }
+static void flash_load(const char *path)
+{
+	char b[120]; UBYTE *d, *p; LONG z; savename(b, path);
+	if (C.cart.type != 32 || !(d = load(b, &z))) return;
+	if (z > 8 && !memcmp(d, "C64FLASH", 8)) for (p = d + 8; p + 8194 <= d + z; p += 8194) if (p[0] < 2 && p[1] < C.cart.banks) {
+		memcpy(cart_data(p[0], p[1]), p + 2, 8192); if (p[0]) memcpy(cart_data(1, p[1]) + 0x4000, p + 2, 8192); C.cart.dirty[p[0]][p[1]] = 2; }
+	FreeVec(d);
+}
+static void flash_save(const char *path)
+{
+	char b[120]; int i, n = 0; BPTR f; savename(b, path);
+	if (C.cart.type != 32) return;
+	for (i = 0; i < 256; i++) if (C.cart.dirty[i >> 7][i & 127] == 1) n = 1;
+	if (!n) return;
+	if ((f = Lock((STRPTR)"PROGDIR:Saves", SHARED_LOCK)) || (f = CreateDir((STRPTR)"PROGDIR:Saves"))) UnLock(f);
+	if (!(f = Open((STRPTR)b, MODE_NEWFILE))) { fail("Can't write in the Saves drawer."); return; }
+	Write(f, (APTR)"C64FLASH", 8);
+	for (i = 0; i < 256; i++) if (C.cart.dirty[i >> 7][i & 127]) { UBYTE h[2]; h[0] = i >> 7; h[1] = i & 127; Write(f, h, 2); Write(f, cart_data(h[0], h[1]), 8192); }
+	Close(f);
+}
 static void frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line(); }
 
 static int run(const char *path, int want, ULONG limit)
@@ -165,12 +188,19 @@ static int run(const char *path, int want, ULONG limit)
 	for (i = 0; i < 3; i++) if (!rom[i] && !(rom[i] = load(names[i], &z))) { char b[200]; sprintf(b, "I need this file next to the program:\n%s", names[i] + 8); fail(b); return 20; }
 	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
-	c64_reset(); C.v.show = 0; quit = paused = fast = 0; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
-	for (i = 0; i < 130; i++) frame();              /* until the BASIC is ready */
-	a = prg[0] | prg[1] << 8; z -= 2; if (a + z > 65536) z = 65536 - a;
-	memcpy(C.ram + a, prg + 2, z); FreeVec(prg); a += z;
-	C.ram[0x2d] = C.ram[0x2f] = C.ram[0x31] = C.ram[0xae] = a; C.ram[0x2e] = C.ram[0x30] = C.ram[0x32] = C.ram[0xaf] = a >> 8;
-	memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4;
+	C.v.show = 0; quit = paused = fast = 0; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
+	cart_free();
+	if (z > 80 && !memcmp(prg, "C64 CART", 8)) {
+		i = cart_load(prg, z); FreeVec(prg);
+		if (i) { cart_free(); fail(i == 2 ? "This kind of cartridge is not supported yet." : i == 3 ? "No memory for this cartridge." : "This cartridge file is damaged."); return 20; }
+		flash_load(path); c64_reset();
+	} else {
+		c64_reset(); for (i = 0; i < 130; i++) frame();         /* until the BASIC is ready */
+		a = prg[0] | prg[1] << 8; z -= 2; if (a + z > 65536) z = 65536 - a;
+		memcpy(C.ram + a, prg + 2, z); FreeVec(prg); a += z;
+		C.ram[0x2d] = C.ram[0x2f] = C.ram[0x31] = C.ram[0xae] = a; C.ram[0x2e] = C.ram[0x30] = C.ram[0x32] = C.ram[0xaf] = a >> 8;
+		memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4;
+	}
 	if (!open_display(want)) { close_display(); fail("Can't open the screen."); return 20; }
 	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
 	C.v.slow = 0; memset(C.v.solid, 255, sizeof C.v.solid); t0 = due = tick();
@@ -196,7 +226,7 @@ static int run(const char *path, int want, ULONG limit)
 		if (limit && n >= limit) break;
 	}
 	t = tick() - t0;
-	close_display();
+	close_display(); flash_save(path);
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
 	return 0;
 }
@@ -205,7 +235,7 @@ static int ask(char *path, int size)
 {
 	static struct FileRequester *fr; int r = 0;
 	if (!AslBase && !(AslBase = OpenLibrary((STRPTR)"asl.library", 37))) return 0;
-	if (!fr) fr = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)NAME " " VERSION " by Estrayk", ASLFR_InitialDrawer, (ULONG)"PROGDIR:TOP40_PRG", ASLFR_DoPatterns, TRUE, ASLFR_InitialPattern, (ULONG)"#?.prg", ASLFR_InitialHeight, 220, TAG_DONE);
+	if (!fr) fr = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)NAME " " VERSION " by Estrayk", ASLFR_InitialDrawer, (ULONG)"PROGDIR:", ASLFR_DoPatterns, TRUE, ASLFR_InitialPattern, (ULONG)"#?.(prg|crt)", ASLFR_InitialHeight, 220, TAG_DONE);
 	if (fr && AslRequestTags(fr, TAG_DONE) && fr->fr_File[0]) { strncpy(path, (char *)fr->fr_Drawer, size - 1); AddPart((STRPTR)path, fr->fr_File, size); r = 1; }
 	if (!r && fr) { FreeAslRequest(fr); fr = 0; }
 	return r;

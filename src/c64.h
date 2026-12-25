@@ -31,9 +31,11 @@ struct vic {
 	void (*show)(int y, const u32 *cells);  /* 48 cells of 8 pixels, packed; the window is cells 4-43 */
 	u32 frames, slow;
 };
+struct cart { int type, banks, bank; u8 game, exrom, hgame, hexrom, fstate[2], fid[2], dirty[2][128]; u8 *base, *mem; };
 struct c64 {
 	struct cpu6502 cpu;
 	u8 *ram, *base; const u8 *bas, *ker, *chr; u8 colram[1024];
+	void (*core)(struct cpu6502 *); struct cart cart;
 	u32 clk, end;           /* clk: between slices; end: of the slice */
 	struct { u32 s, e; } st[4]; int nst;    /* the last times that it took it */
 	u32 bs, be;             /* the next time that the VIC takes the bus */
@@ -57,4 +59,7 @@ void c64_resched(void); void c64_irqsched(void);
 void cia_reset(struct cia *c); void cia_sync(struct cia *c, u32 t);
 int  cia_read(struct cia *c, int r, u32 t); void cia_write(struct cia *c, int r, int v, u32 t); u32 cia_next(struct cia *c);
 void vic_sync(u32 t); void vic_halt(u32 s, u32 e); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
+void bank(void);
+int  cart_load(const u8 *d, u32 size); void cart_free(void); void cart_reset(void); void cart_map(int p);
+void cart_write(int a, int v); int cart_read(int a); void cart_flash(int a, int v); int cart_id(int a); u8 *cart_data(int chip, int bank);
 #endif

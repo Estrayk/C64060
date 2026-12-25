@@ -5,6 +5,8 @@ CC="$T/m68k-amigaos-gcc -m68060 -msoft-float -mcrt=nix20 -O2 -fno-strict-aliasin
 V="vasmm68k_mot -I../src -m68060 -Fhunk -quiet"
 (cd ../src && python3 vicline.py)
 $V -DCPU_CMOS=0 -DMEM_MODE=3 '-DUNSTABLE=$ee' -o $O/cpu.o ../src/cpu6502_060.asm || exit 1
+for k in 1 2; do n=$(echo xcf | cut -c$((k+1))); sed "s/_cpu6502_/_cpu${n}_/g" ../src/cpu6502_060.asm > $O/cpu$n.asm
+$V -DCART=$k -DCPU_CMOS=0 -DMEM_MODE=3 '-DUNSTABLE=$ee' -o $O/cpu$n.o $O/cpu$n.asm || exit 1; done
 for f in vicline vicspr video sched; do $V -o $O/$f.o ../src/$f.asm || exit 1; done
-$CC -s -o $O/C64060 main.c ../src/c64.c ../src/cia.c ../src/vic.c $O/cpu.o $O/vicline.o $O/vicspr.o $O/video.o $O/sched.o || exit 1
+$CC -s -o $O/C64060 main.c ../src/c64.c ../src/cia.c ../src/vic.c ../src/cart.c $O/cpu.o $O/cpuc.o $O/cpuf.o $O/vicline.o $O/vicspr.o $O/video.o $O/sched.o || exit 1
 ls -l $O/C64060

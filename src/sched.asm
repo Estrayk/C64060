@@ -1,6 +1,6 @@
 ; sched.asm - time and the bus: who runs, and for how long. c64.c has the same in C (CSCHED)
 	xdef	_c64_line
-	xref	_vic_halt,_C,_vic_sync,_c64_lines,_cpu6502_run
+	xref	_vic_halt,_C,_vic_sync,_c64_lines
 	include	"offs.i"
 LCYC	equ	63
 LINES	equ	312
@@ -66,7 +66,8 @@ go:	add.l	d3,d6
 	move.l	d3,CPU_CYC(a5)
 	move.l	d6,ENDC(a5)
 	move.l	a5,-(sp)
-	jsr	_cpu6502_run
+	move.l	CORE(a5),a0
+	jsr	(a0)
 	move.l	ENDC(a5),d6
 	addq.l	#4,sp
 	sub.l	CPU_CYC(a5),d6
@@ -116,7 +117,7 @@ step:	moveq	#0,d0
 	move.l	d0,d1
 	lsr.l	#8,d1
 	lsr.l	#4,d1
-	sub.l	#10,d1
+	subq.l	#8,d1
 	bmi.b	st1
 	move.l	(CPU_PCMAP,a5,d1.l*4),d1
 	btst	#0,d1
@@ -159,7 +160,8 @@ st4:	moveq	#1,d0
 	move.l	d0,CPU_CYC(a5)
 	move.l	d6,ENDC(a5)
 	move.l	a5,-(sp)
-	jsr	_cpu6502_run
+	move.l	CORE(a5),a0
+	jsr	(a0)
 	move.l	ENDC(a5),d6
 	addq.l	#4,sp
 	sub.l	CPU_CYC(a5),d6
@@ -234,8 +236,11 @@ sl1:	move.l	d6,d2
 	cmp.l	d0,d2
 	bge.b	sl5
 	move.l	d3,d0
+	tst.l	d2
+	bmi.b	sl4			; still in the line before: all of them
 	and.l	#$f8,d0			; 3 to 7, from the line before
 	beq.b	sl5
+sl4:
 	lea	(SPRBUS,a5,d0.l*8),a1
 	lea	-LCYC(a0),a2
 	bsr.w	spr

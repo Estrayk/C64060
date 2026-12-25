@@ -48,12 +48,22 @@ void vic_reset(void)
 	}
 }
 
+/* The bit of $D017 is cleared in cycle 15, when the sprite is in the first of its
+ * two lines: the counter gets a mixture, and the sprite may go on for much longer */
+static void crunch(int m)
+{ VP;
+	int n; m &= V.dma & ~V.expf;
+	for (n = 0; m >> n; n++) if (m >> n & 1) {
+		int a = V.mcbase[n], b = V.mc[n]; b = (0x2a & a & b) | (0x15 & (a | b)); V.mc[n] = b; V.expf |= 1 << n;
+		if (b == 63) V.ends |= 1 << n; else V.ends &= ~(1 << n);
+	}
+}
 /* the writes of the log done before cycle c have effect in it */
 static void apply(int c)
 { VP;
 	while (V.done < V.nlog && V.log[V.done].cyc < c) {
 		int r = V.log[V.done].reg, v = V.log[V.done].val;
-		if (r == BANK) V.lbank = v << 14; else { if (r < 16 && r & 1) { V.ylin[R[r]] &= ~(1 << (r >> 1)); V.ylin[v] |= 1 << (r >> 1); } else if (r == 0x17) V.expf |= ~v & R[0x17]; R[r] = v; }
+		if (r == BANK) V.lbank = v << 14; else { if (r < 16 && r & 1) { V.ylin[R[r]] &= ~(1 << (r >> 1)); V.ylin[v] |= 1 << (r >> 1); } else if (r == 0x17) { if (V.log[V.done].cyc == 15) crunch(~v & 255); V.expf |= ~v & R[0x17]; } R[r] = v; }
 		V.done++;
 	}
 }
@@ -113,7 +123,7 @@ static void sprites16(void) { VP; int n; for (n = 0; n < 8; n++) if (V.expf >> n
 static void sprites55(void)
 { VP;
 	int n, e = R[0x15] & ~V.dma & V.ylin[V.raster & 255];
-	if (e) for (n = 0; n < 8; n++) if (e >> n & 1) { V.dma |= 1 << n; V.mcbase[n] = 0; if (R[0x17] >> n & 1) V.expf &= ~(1 << n); else V.expf |= 1 << n; }
+	if (e) for (n = 0; n < 8; n++) if (e >> n & 1) { V.dma |= 1 << n; V.mcbase[n] = 0; V.expf |= 1 << n; }
 }
 static void sprites58(void)
 { VP;
@@ -185,8 +195,8 @@ static void cycle(void)
 	  else if (c == (wide ? 57 : 55)) { V.mborder = 1; at = wide ? 0 : 7; }
 	  if (x >= 0 && x < 384) for (i = 0; i < 8; i++) V.bpx[x + i] = (i < at ? was : V.mborder) || V.vborder ? k : 255; }
 	if (c == 16) sprites16();
-	if (c == 55) V.expf ^= R[0x17] & V.dma;
 	if (c == 55 || c == 56) sprites55();
+	if (c == 56) V.expf ^= R[0x17] & V.dma;
 	if (c == 58) { sprites58(); rows(); }
 	if (c == 61) {          /* everything on this line is known; what is written from cycle 57 on does not count for the sprites */
 		int i; for (n = 0; n < 48; n++) { u32 a = 0, f = 0; for (i = 0; i < 8; i++) { a = a << 4 | px[n * 8 + i]; f = f << 4 | (fp[n * 8 + i] ? 15 : 0); } lbuf[n] = a; fg[n] = f; }
@@ -255,7 +265,8 @@ static int fastline(void)
 	} else for (i = V.done; i < V.nlog; i++) V.dirty = 1;
 	if (V.display) V.vc = (V.vc + 40) & 1023;
 	if (V.nlog) apply(55);
-	V.expf ^= R[0x17] & V.dma; sprites55(); if (V.nlog) { apply(56); sprites55(); }
+	sprites55(); if (V.nlog) { apply(56); sprites55(); }
+	V.expf ^= R[0x17] & V.dma;
 	if (V.disp) {
 		static u32 keep[48];
 		if (V.nlog) apply(57);
@@ -360,5 +371,5 @@ void vic_write(int r, int v, u32 t)
 	if (r == 0x11) { if ((d & 0x1f) && x < 58 && V.raster >= 0x2f && V.raster <= 0xfb) V.exact = 1; rastercheck(t + 1); c64_resched(); }
 	else if (r == 0x16) { if ((d & 8) && x >= 16 && x < 58) V.exact = 1; }
 	else if (r == 0x18) { if (x < 57 && (V.dma || (V.raster >= 0x30 && V.raster <= 0xfb))) V.exact = 1; }
-	else if (r <= 0x17) { if (r != 0x10 && !(r < 16 && !(r & 1))) c64_resched(); }
+	else if (r <= 0x17) { if (r == 0x17 && x <= 15 && V.dma) V.exact = 1; if (r != 0x10 && !(r < 16 && !(r & 1))) c64_resched(); }
 }
