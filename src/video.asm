@@ -449,16 +449,45 @@ vx9b:	bset	#0,d4
 	move.l	d3,-4(a1)
 	bra.w	vy9
 ; void v_c2pm(src, p0, p1, p2, p3, mask): only the blocks of 32 pixels in the mask
+; two swaps at once, for the two pipes
+SWP2	macro	; a,b,c,d,shift, with the mask in d5: a with b and c with d
+	move.l	\1,d4
+	move.l	\3,d7
+	lsr.l	#\5,d4
+	lsr.l	#\5,d7
+	eor.l	\2,d4
+	eor.l	\4,d7
+	and.l	d5,d4
+	and.l	d5,d7
+	eor.l	d4,\2
+	eor.l	d7,\4
+	lsl.l	#\5,d4
+	lsl.l	#\5,d7
+	eor.l	d4,\1
+	eor.l	d7,\3
+	endm
 	xdef	_v_c2pm
+; void v_c2pm(src, p0, p1, p2, p3, mask, copy): only the blocks of the mask, and
+; of them only the planes that change. copy: what is in the chip memory, four
+; longs per block; a write there takes as long as fifty instructions
+PUT	macro	; new, plane, offset in the copy
+	cmp.l	\3(a5),\1
+	beq.b	pu\@
+	move.l	\1,(\2)
+	move.l	\1,\3(a5)
+pu\@:
+	endm
 	cnop	0,16
 _v_c2pm:
 	movem.l	d2-d7/a2-a6,-(sp)
 	movem.l	48(sp),a0-a4
 	move.l	68(sp),d6
+	move.l	72(sp),a5
 	moveq	#22,d0
 	lsl.l	d0,d6			; the first one is bit 31 now
 	bra.b	vm2
 vm0:	lea	16(a0),a0
+	lea	16(a5),a5
 	addq.l	#4,a1
 	addq.l	#4,a2
 	addq.l	#4,a3
@@ -478,21 +507,22 @@ vm2:	add.l	d6,d6
 	swap	d2
 	swap	d3
 	move.l	#$00ff00ff,d5
-	SWP	d1,d0,8,d5,d4
-	SWP	d3,d2,8,d5,d4
+	SWP2	d1,d0,d3,d2,8
 	move.l	#$0f0f0f0f,d5
-	SWP	d2,d0,4,d5,d4
-	SWP	d3,d1,4,d5,d4
+	SWP2	d2,d0,d3,d1,4
 	move.l	#$33333333,d5
-	SWP	d1,d0,2,d5,d4
-	SWP	d3,d2,2,d5,d4
+	SWP2	d1,d0,d3,d2,2
 	move.l	#$55555555,d5
-	SWP	d2,d0,1,d5,d4
-	SWP	d3,d1,1,d5,d4
-	move.l	d3,(a1)+
-	move.l	d1,(a2)+
-	move.l	d2,(a3)+
-	move.l	d0,(a4)+
+	SWP2	d2,d0,d3,d1,1
+	PUT	d3,a1,0
+	PUT	d1,a2,4
+	PUT	d2,a3,8
+	PUT	d0,a4,12
+	addq.l	#4,a1
+	addq.l	#4,a2
+	addq.l	#4,a3
+	addq.l	#4,a4
+	lea	16(a5),a5
 	bra.w	vm2
 vm3:	bne.w	vm0
 	movem.l	(sp)+,d2-d7/a2-a6
