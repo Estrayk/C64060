@@ -104,6 +104,10 @@ NOINT	equ	149		; b  internal: ended after CLI/PLP, one more opcode before an IRQ
 BRTK	equ	150		; b  ended with a taken branch in the same page: it looks for
 				;    interrupts one cycle before the others
 IDCNT	equ	152		; b  internal, with IDLE_SKIP
+IDIO	equ	153		; b  internal: that loop looks at $DD00 (MEM_MODE 3)
+NOEV	equ	154		; b  MEM_MODE 4: this run does not end with the next byte of the
+				;    disk: if V is cleared, it has to end now
+CUT	equ	156		; l  and these are the cycles that were not done
 INTF	equ	151		; b  ended with BRK or an interrupt: does not look for them
 
 ; CART: 0 = $0000-$9FFF is always RAM; 1 = $8000-$9FFF may be a cartridge;
@@ -137,6 +141,9 @@ WRLO	equ	$d000
 ;	a6	struct cpu6502
 
 	ifeq	ATARI800
+	ifeq	MEM_MODE-3
+	xref	_c64_ahead
+	endif
 	xdef	_cpu6502_run
 	xdef	_cpu6502_getp
 	xdef	_cpu6502_setp
@@ -1770,6 +1777,8 @@ op_50:	tst.b	FV(a6)			; BVC
 	bne.b	bv1
 	cmp.b	#$fe,(a2)		; to itself: the next byte of the disk comes
 	bne.w	TAKEN			; at the end of this run. Whole rounds
+	tst.b	NOEV(a6)
+	bne.b	bvcut
 	subq.l	#1,d6
 	moveq	#3,d7
 	move.l	d6,d0
@@ -1780,6 +1789,9 @@ op_50:	tst.b	FV(a6)			; BVC
 	addq.l	#1,d0
 	move.l	d0,d6
 	bra.w	TAKEN
+bvcut:	move.l	d6,CUT(a6)
+	moveq	#0,d6
+	bra.w	EVENT			; at this opcode again
 bv1:
 	else
 	beq.w	TAKEN
@@ -2023,7 +2035,19 @@ op_38:	moveq	#-1,d5			; SEC
 	NEXT	2
 	cnop	0,4
 op_b8:	clr.b	FV(a6)			; CLV
+	ifeq	MEM_MODE-4
+	tst.b	NOEV(a6)
+	bne.b	clvcut
+	endif
 	NEXT	2
+	ifeq	MEM_MODE-4
+clvcut:	subq.l	#2,d6
+	ble.b	cc1
+	move.l	d6,CUT(a6)
+	moveq	#0,d6
+cc1:	move.b	(a2)+,d0
+	bra.w	EVENT
+	endif
 	cnop	0,4
 op_ea:	NEXT	2			; NOP
 	cnop	0,4
@@ -2653,6 +2677,9 @@ pk4:	moveq	#0,d7
 IDLESCAN:
 	cmp.l	#24,d6
 	blt.w	idx
+	ifeq	MEM_MODE-3
+	clr.b	IDIO(a6)
+	endif
 	move.l	d1,-(sp)
 	move.l	a2,a1
 	moveq	#5,d1
@@ -2708,7 +2735,11 @@ is7:
 	beq.w	is4
 	cmp.l	#$d000,d0
 	bcs.w	is4
-	cmp.l	#$e000,d0
+	cmp.l	#$dd00,d0		; the serial bus: c64_ahead() knows until when
+	bne.b	is8
+	move.b	#1,IDIO(a6)
+	bra.w	is4
+is8:	cmp.l	#$e000,d0
 	bcs.w	is6
 	endif
 	ifeq	MEM_MODE-4		; the serial bus and SYNC: new between two runs only
@@ -2763,8 +2794,30 @@ ih1:	move.l	d0,a0
 	move.l	a0,d0
 	bra.w	idb
 
+	ifeq	MEM_MODE-3
+; The same, in a loop that looks at the serial bus: only until it changes
+IDLEBUS:
+	movem.l	d1/a0-a1,-(sp)
+	move.l	d6,-(sp)
+	jsr	_c64_ahead
+	addq.l	#4,sp
+	movem.l	(sp)+,d1/a0-a1
+	subq.l	#1,d0
+	ble.b	ib1
+	divu.w	d7,d0
+	bvs.b	ib1
+	mulu.w	d7,d0
+	sub.l	d0,d6
+	add.l	d0,IDLESK(a6)
+ib1:	moveq	#0,d0
+	rts
+	endif
 ; Take whole rounds of d7 cycles off d6, leaving 1 to d7
 IDLESKIP:
+	ifeq	MEM_MODE-3
+	tst.b	IDIO(a6)
+	bne.b	IDLEBUS
+	endif
 	move.l	d6,d0
 	ifne	ATARI800
 	add.l	d6,_CPU_idle_cycles_skipped

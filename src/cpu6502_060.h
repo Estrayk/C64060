@@ -30,6 +30,7 @@ struct cpu6502 {
 	unsigned char io;       /* writes to $D000-$DFFF are I/O */
 	unsigned char noint;    /* internal */
 	unsigned char brtk, intf, idcnt; /* how the last run ended; the caller clears them */
+	unsigned char idio, noev, pad2; unsigned int cut;       /* MEM_MODE 4: see NOEV in the source */
 };
 
 /* Runs until cycles <= 0. The overshoot stays in cycles: add the next slice. */

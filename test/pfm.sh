@@ -8,7 +8,7 @@ O=sys.argv[1]; A=[l.split() for l in open('/tmp/all.sym')]
 addr={}; 
 for a,t,n in A: addr.setdefault(n,int(a,16))
 out=[]
-for o in ('cpu','cpuc','cpuf','c64','cart','cia','vic','vicline','vicspr','sched','video','run'):
+for o in ('cpu','cpuc','cpuf','c64','cart','drive','disk','cpud','cia','vic','vicline','vicspr','sched','video','run'):
     try: L=[l.split() for l in subprocess.run(['m68k-linux-gnu-nm','-n',f'{O}/{o}.o'],capture_output=True,text=True).stdout.splitlines() if len(l.split())==3]
     except: continue
     g=[(int(x[0],16),x[2]) for x in L if x[1]=='T']

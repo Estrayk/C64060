@@ -52,7 +52,7 @@ struct drive {
 	u32 next; int period, pos, len, motor, sync, so, writing, half, loaded, gdirty; u8 latch;       /* next: the time of the next byte */
 	struct via v1, v2; u32 wptime;
 	int atn, clk, data;             /* 1 = low: ATN, and the lines that the drive pulls */
-	int on, awake;
+	int on, awake, seen, watch, ahead, changed; u32 vt, chgt; u8 old;        /* watch: a program looks for SYNC; vt: the next interrupt of a timer; chgt: when the lines changed, old: how they were before */
 	u8 gcr[7700]; const u8 *rom; int always;   /* always: the KERNAL talks to it too */
 };
 struct buslines { int clk, data; };     /* the ones that the C64 pulls */
@@ -86,7 +86,7 @@ void vic_sync(u32 t); void vic_sync_c(u32 t); void vic_halt(u32 s, u32 e); void 
 void bank(void);
 int  disk_mount(u8 *image, u32 size); void disk_eject(void); void disk_start(void); void disk_autorun(void); void disk_eject_files(void); int c64_trap(void);
 void cpud_run(struct cpu6502 *); void cpud_setp(struct cpu6502 *);
-int  drive_on(void); void drive_off(void); void drive_sync(u32 t); void drive_bus(int atn, int clk, int data); int drive_lines(void); int drive_command(int sec, const u8 *p, int n); void drive_wait(u32 max); void drive_replay(int sa, const u8 *name, int n, u32 want, int closed); void drive_newtrack(void); void drive_poke(int a, int v); void drive_newdisk(void); void drive_flush(void); int drive_read(int a); void drive_write(int a, int v); u32 c64_now(void); void ctime_set(u32 t); int disk_real(void);
+int  drive_on(void); void drive_off(void); void drive_sync(u32 t); void drive_bus(int atn, int clk, int data); int drive_lines(void); u32 c64_ahead(int n); int drive_command(int sec, const u8 *p, int n); void drive_wait(u32 max); void drive_replay(int sa, const u8 *name, int n, u32 want, int closed); void drive_newtrack(void); void drive_poke(int a, int v); void drive_newdisk(void); void drive_flush(void); int drive_read(int a); void drive_write(int a, int v); u32 c64_now(void); void ctime_set(u32 t); int disk_real(void);
 int  cart_load(const u8 *d, u32 size); void cart_free(void); void cart_reset(void); void cart_map(int p);
 void cart_write(int a, int v); int cart_read(int a); void cart_flash(int a, int v); int c64_read(int a); void c64_write(int a, int v); int c64_rd(int a); void c64_wr(int a, int v); int cart_id(int a); u8 *cart_data(int chip, int bank);
 #endif

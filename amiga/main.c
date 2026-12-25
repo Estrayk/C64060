@@ -2,7 +2,7 @@
  *
  * Screen: AGA planar, or any graphics card through P96. Joystick by
  * lowlevel.library. No MMU, no FPU, no hardware taken from the system. No
- * sound yet, and the disks (.d64, .d81) only through the KERNAL. */
+ * sound yet. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,15 +28,15 @@
 #include "../src/c64.h"
 
 #define NAME "C64060"
-#define VERSION "0.5"
+#define VERSION "0.6"
 static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (25.12.2026)";
 void v_c2pm(const u32 *, u32 *, u32 *, u32 *, u32 *, u32, u32 *);
 int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
 static ULONG tick(void) { struct EClockVal e; efreq = ReadEClock(&e); return e.ev_lo; }
@@ -259,15 +259,21 @@ static void frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line()
 static int run(const char *path, int want, ULONG limit)
 {
 	static UBYTE *rom[3]; static const char *names[] = { "PROGDIR:basic.901226-01.bin", "PROGDIR:kernal.901227-03.bin", "PROGDIR:characters.901225-01.bin" };
-	UBYTE *prg; LONG z, a; int i, skip = 0; int warned = 0; ULONG sent = 0, ss[16], n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0, mb = 0, mn = 0, md = 0, mt = 0, sb[16], sn[16];
+	UBYTE *prg; LONG z, a; int i, skip = 0; int warned = 0, nsec = 0; static UWORD sec[128]; ULONG sent = 0, ss[16], n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0, mb = 0, mn = 0, md = 0, mt = 0, sb[16], sn[16];
 	for (i = 0; i < 3; i++) if (!rom[i] && !(rom[i] = load(names[i], &z))) { char b[200]; sprintf(b, "I need this file next to the program:\n%s", names[i] + 8); fail(b); return 20; }
+	if (!D15.rom) {         /* the ROM of the drive is in two chips; without it, only the disks that use the KERNAL */
+		static UBYTE dos[16384]; UBYTE *a1 = load("PROGDIR:1541-c000.325302-01.bin", &z), *a2 = 0;
+		if (a1 && z == 8192 && (a2 = load("PROGDIR:1541-e000.901229-05.bin", &z)) && z == 8192) { memcpy(dos, a1, 8192); memcpy(dos + 8192, a2, 8192); D15.rom = dos; }
+		if (a1) FreeVec(a1); if (a2) FreeVec(a2);
+	}
 	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
 	C.v.show = 0; quit = paused = fast = 0; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
-	disk_out(); cart_free(); msgtime = newdisk = metered = 0;
+	disk_out(); drive_off(); D15.always = 0; cart_free(); msgtime = newdisk = metered = 0;
 	if (isdisk(z) && memcmp(prg, "C64 CART", 8)) {
 		if (!disk_in(path, prg, z)) { fail("This is not a disk image that I know."); return 20; }
 		c64_reset(); for (i = 0; i < 130; i++) frame();
+		if (arg[A_TRUE]) { D15.always = 1; ctime_set(C.clk); drive_on(); }
 		disk_start();
 	} else if (z > 80 && !memcmp(prg, "C64 CART", 8)) {
 		i = cart_load(prg, z); FreeVec(prg);
@@ -288,7 +294,7 @@ static int run(const char *path, int want, ULONG limit)
 		ULONG x;
 		input();
 		if (newdisk) { change_disk(); due = mt = tick(); mb = mn = md = 0; }
-		if (C.disk.needs && !warned) { warned = 1; message("THIS GAME NEEDS A REAL 1541"); }
+		if (C.disk.needs && !warned) { warned = 1; message("THIS GAME NEEDS THE 1541 ROM"); }
 		if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) break;
 		if (paused && !limit) { WaitPort(win->UserPort); due = mt = tick(); mb = mn = md = 0; continue; }
 		if (limit) { int q = n % 100; if (n > 200 && q < 8) C.joy2 &= ~16; if (n > 200 && q > 50 && q < 58) C.joy1 &= ~16; if (q > 30 && q < 36) C.keys[7] |= 16; }     /* a test: press things */
@@ -298,7 +304,7 @@ static int run(const char *path, int want, ULONG limit)
 		if (!skip) { md++; if (metered) overlay(); if (msgtime) show_message(); { ULONG w = limit ? tick() : 0; show_frame(); if (limit) { w = tick() - w; sent += w; ss[C.ram[0x2f0] & 15] += w; } } }
 		x = tick() - x; busy += x; mb += x;
 		mn++;
-		if (tick() - mt >= efreq) { ULONG e = tick() - mt; if (showcpu) meter(mb / (mn * step / 100), (md * efreq + e / 2) / e); mb = mn = md = 0; mt = tick(); }
+		if (tick() - mt >= efreq) { ULONG e = tick() - mt; if (limit && nsec < 128) sec[nsec++] = (mb / (mn * step / 100)) | (D15.awake ? 0x8000 : 0); if (showcpu) meter(mb / (mn * step / 100), (md * efreq + e / 2) / e); mb = mn = md = 0; mt = tick(); }
 		if (limit && C.ram[0x2f1] == 'B' && C.ram[0x2f2] == 'E' && C.ram[0x2f3] == 'N') { sb[C.ram[0x2f0] & 15] += x; sn[C.ram[0x2f0] & 15]++; }
 		 if (n >= limit / 2) half += x; if (x > step) over++; if (x > worst) { worst = x; wx = n; }
 		due += step;
@@ -315,6 +321,7 @@ static int run(const char *path, int want, ULONG limit)
 	close_display(); flash_save(path); disk_out();
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
+	if (limit) { printf("  each second (* 1541):"); for (i = 0; i < nsec; i++) printf(" %d%s", sec[i] & 0x7fff, sec[i] & 0x8000 ? "*" : ""); printf("\n"); }
 	return 0;
 }
 

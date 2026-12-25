@@ -21,10 +21,11 @@ static const u16 tracklen[4] = { 6250, 6666, 7142, 7692 };
 static int zone(int t) { return t < 18 ? 3 : t < 25 ? 2 : t < 31 ? 1 : 0; }
 static int nsect(int t) { static const u8 n[4] = { 17, 18, 19, 21 }; return n[zone(t)]; }
 static u8 *sect(int t, int s) { int i, o = 0; for (i = 1; i < t; i++) o += nsect(i); o = (o + s) * 256; return IMG.img && IMG.kind != 81 && t <= (IMG.kind == 71 ? 35 : IMG.tracks) ? IMG.img + o : 0; }
-static u8 *enc(u8 *p, u32 v)    /* 4 bytes in 5 */
+static u16 gcr8[256];           /* a byte, in 10 bits */
+static inline u8 *enc(u8 *p, u32 v)    /* 4 bytes in 5 */
 {
-	u32 h = gcr4[v >> 28] << 15 | gcr4[v >> 24 & 15] << 10 | gcr4[v >> 20 & 15] << 5 | gcr4[v >> 16 & 15], l = gcr4[v >> 12 & 15] << 15 | gcr4[v >> 8 & 15] << 10 | gcr4[v >> 4 & 15] << 5 | gcr4[v & 15];
-	p[0] = h >> 12; p[1] = h >> 4; p[2] = h << 4 | l >> 16; p[3] = l >> 8; p[4] = l; return p + 5;
+	u32 h = gcr8[v >> 24] << 10 | gcr8[v >> 16 & 255], l = gcr8[v >> 8 & 255] << 10 | gcr8[v & 255];
+	*(u32 *)p = h << 12 | l >> 8; p[4] = l; return p + 5;
 }
 static void load_track(void)
 {
@@ -99,6 +100,16 @@ static void lines(void)
 	int o = D.v1.orb | ~D.v1.ddrb;          /* a pin that nobody drives is high */
 	D.clk = o >> 3 & 1; D.data = (o >> 1 & 1) | (D.atn ^ (o >> 4 & 1));
 }
+/* when a timer makes the next interrupt */
+static void plan(void)
+{
+	u32 e = D.t + 0x3fffffff; struct via *v; int k;
+	for (k = 0, v = &D.v1; k < 2; k++, v = &D.v2) {
+		if (v->arm1 && v->ier & 0x40 && (s32)(e - v->t1) > 0) e = v->t1;
+		if (v->arm2 && v->ier & 0x20 && (s32)(e - v->t2) > 0) e = v->t2;
+	}
+	D.vt = e;
+}
 static int via_read(struct via *v, int r, u32 t)
 {
 	switch (r) {
@@ -126,7 +137,7 @@ static void via_write(struct via *v, int r, int x, u32 t)
 	case IFR: v->ifr &= ~x; break; case IER: if (x & 0x80) v->ier |= x & 127; else v->ier &= ~x; break;
 	case DDRA: v->ddra = x; return;
 	}
-	irq(); replan();
+	irq(); plan(); replan();
 }
 int drive_read(int a)
 {
@@ -138,6 +149,7 @@ int drive_read(int a)
 		if (r == ORA || r == ORA2) { if (r == ORA && D.v1.ifr & 3) { D.v1.ifr &= ~3; irq(); } return 255; }
 		return via_read(&D.v1, r, t);
 	}
+	if (r < 2 && !D.writing) { while ((s32)(t - D.next) >= 0 && D.motor) byte(); if (!r) { if (!D.watch) replan(); D.watch = 60; } }
 	if (r == ORB) { int i = 0x6f | (D.sync ? 0 : 0x80) | ((s32)(D.wptime - D.t) > 0 ? 0 : 0x10); return (D.v2.orb & D.v2.ddrb) | (i & ~D.v2.ddrb); }
 	if (r == ORA || r == ORA2) { if (r == ORA) D.v2.ifr &= ~3; return D.writing ? D.v2.ora : D.latch; }
 	return via_read(&D.v2, r, t);
@@ -149,7 +161,13 @@ void drive_write(int a, int x)
 	if (a >= 0x2000) { a &= 0x1fff; if (a < 0x800) { D.mem[a] = x; return; } }
 	if (a < 0x1800) return;
 	if (a < 0x1c00) {
-		if (r == ORB || r == DDRB) { if (r) D.v1.ddrb = x; else D.v1.orb = x; lines(); D.cpu.idled = 0; return; }
+		if (r == ORB || r == DDRB) {
+			int o = D.clk << 1 | D.data;
+			if (r) D.v1.ddrb = x; else D.v1.orb = x;
+			lines(); D.cpu.idled = 0;
+			if (o != (D.clk << 1 | D.data)) { D.old = o; D.chgt = t; if (D.ahead) { D.changed = 1; replan(); } }
+			return;
+		}
 		if (r == ORA) { D.v1.ora = x; if (D.v1.ifr & 3) { D.v1.ifr &= ~3; irq(); } return; }
 		via_write(&D.v1, r, x, t); return;
 	}
@@ -167,27 +185,38 @@ void drive_write(int a, int x)
 }
 
 /*---------------------------------------------------------------- time */
-/* up to the cycle t */
+/* up to the cycle t, or until it moves its lines with D.ahead */
 static void go(u32 t)
 {
 	u32 seen = D.t;         /* the events are done up to here: the CPU may be some cycles behind, with an opcode that is not to be done yet */
 	while ((s32)(t - seen) > 0) {
-		u32 e = t; struct via *v; int k;
-		for (k = 0, v = &D.v1; k < 2; k++, v = &D.v2) {
-			via_sync(v, seen);
-			if (v->arm1 && v->ier & 0x40 && (s32)(e - v->t1) > 0) e = v->t1;
-			if (v->arm2 && v->ier & 0x20 && (s32)(e - v->t2) > 0) e = v->t2;
+		u32 e = t; int noev = 1;
+		if ((s32)(seen - D.vt) >= 0) { via_sync(&D.v1, seen); via_sync(&D.v2, seen); irq(); plan(); }
+		if ((s32)(e - D.vt) > 0) e = D.vt;
+		if (D.motor) {
+			int had = D.cpu.fv;
+			while ((s32)(seen - D.next) >= 0) byte();
+			/* the program waits for the byte, or it has just come and it will wait for the next one */
+			if (D.writing || D.watch || (D.so && (!D.cpu.fv || !had))) { noev = 0; if ((s32)(e - D.next) > 0) e = D.next; if (D.watch) D.watch--; }
 		}
-		if (D.motor) { while ((s32)(seen - D.next) >= 0) byte(); if ((s32)(e - D.next) > 0) e = D.next; }
-		irq();
 		if (D.cpu.halt) { D.t = seen = e; continue; }
-		D.end = e; D.cpu.cycles = e - D.t; cpud_run(&D.cpu); D.t = D.end - D.cpu.cycles;
+		D.cpu.noev = noev; D.end = e; D.cpu.cycles = e - D.t; cpud_run(&D.cpu);
+		if (D.cpu.cut) { D.end -= D.cpu.cut; D.cpu.cut = 0; }
+		D.t = D.end - D.cpu.cycles;
 		seen = D.end; if ((s32)(D.t - seen) > 0) seen = D.t;
+		if (D.changed) return;
 	}
 }
 /* its DOS waits for orders */
 static int idle(void) { int i, p = D.cpu.pc; if (p < 0xebff || p > 0xec9e || D.atn || D.v1.ifr & 2 || D.mem[0x7c] || D.mem[0x255]) return 0; for (i = 0; i < 6; i++) if (D.mem[i] & 0x80) return 0; return 1; }
 static void awake(int on) { on |= D.always; if (D.awake == on) return; D.awake = on; bank(); }
+/* bits 6 and 7 of $DD00, in the cycle w of the drive */
+static int seen_at(u32 w)
+{
+	if ((s32)(w - D.chgt) <= 0) return (D.old & 2 || C15.clk ? 0 : 0x40) | (D.old & 1 || C15.data ? 0 : 0x80);
+	return (D.clk | C15.clk ? 0 : 0x40) | (D.data | C15.data ? 0 : 0x80);
+}
+int drive_lines(void) { int v = seen_at(D.want); if (v != D.seen) { D.seen = v; C.cpu.idled = 0; } return v; }     /* it is not in the same round of its loop any more */
 /* up to the cycle t of the C64 */
 void drive_sync(u32 t)
 {
@@ -196,8 +225,22 @@ void drive_sync(u32 t)
 	D.last = t;
 	while (d > 60000) { D.want += 60898; D.frac += 0x4fe5; D.want += D.frac >> 16; D.frac &= 65535; d -= 60000; }        /* 1000000 / 985248 */
 	d = d * 66517 + D.frac; D.frac = d & 65535; D.want += d >> 16;
-	go(D.want);
-	if (idle()) { D.want = D.t; awake(0); }
+	if ((s32)(D.want - D.t) > 0) go(D.want);
+	if (idle() && (s32)(D.want - D.chgt) > 0) { D.want = D.t; awake(0); }
+}
+/* The C64 is in a loop that only looks at its lines, for n cycles at least. For
+ * how long will it see the same? The drive goes ahead alone: nothing that it can
+ * see will change meanwhile, and it stops when it moves a line */
+u32 c64_ahead(int n)
+{
+	u32 now = C.end - n, d = now - D.last, w; s32 k;
+	if (!D.awake) return n;
+	if (C.stepping || (s32)d < 0 || d > 60000 || n > 60000) return 0;
+	w = D.want + ((d * 66517 + D.frac) >> 16);
+	if (seen_at(w) != D.seen) return 0;     /* it has not seen the last change yet */
+	if ((s32)(D.chgt - w) < 0) { D.ahead = 1; D.changed = 0; go(D.want + (((d + n) * 66517 + D.frac) >> 16)); D.ahead = 0; if (!D.changed) return n; D.changed = 0; }
+	k = ((s32)(D.chgt - w) * 252 >> 8) - 2;         /* in cycles of the C64, and not one too many */
+	return k < 0 ? 0 : k > n ? n : k;
 }
 /* the C64 moves its lines: 1 = it pulls it down */
 void drive_bus(int atn, int clk, int data)
@@ -209,18 +252,16 @@ void drive_bus(int atn, int clk, int data)
 		if ((D.v1.pcr & 1) == atn) { D.v1.ifr |= 2; irq(); }
 	}
 }
-/* bits 6 and 7 of $DD00 */
-int drive_lines(void) { return (D.clk | C15.clk ? 0 : 0x40) | (D.data | C15.data ? 0 : 0x80); }
 
 int drive_on(void)
 {
 	static u8 mem[65536 + 260]; u32 e; int i;
 	if (D.on) return 1;
 	if (!D.rom || !IMG.img || IMG.kind == 81) return 0;
-	memset(&D.cpu, 0, (u8 *)&D.gcr - (u8 *)&D.cpu); for (i = 0; i < 16; i++) ungcr[gcr4[i]] = i;
+	memset(&D.cpu, 0, (u8 *)&D.gcr - (u8 *)&D.cpu); for (i = 0; i < 16; i++) ungcr[gcr4[i]] = i; for (i = 0; i < 256; i++) gcr8[i] = gcr4[i >> 4] << 5 | gcr4[i & 15];
 	D.mem = (u8 *)(((unsigned long)mem + 255) & ~255UL); memset(D.mem, 0, 32768); memcpy(D.mem + 32768, D.rom, 16384); memcpy(D.mem + 49152, D.rom, 16384);
 	D.cpu.mem = D.mem; D.cpu.read = drive_read; D.cpu.write = drive_write; D.cpu.s = 0x1ff; D.cpu.p = 4; cpud_setp(&D.cpu); D.cpu.pc = D.mem[0xfffc] | D.mem[0xfffd] << 8;
-	D.half = 37; D.loaded = -1; D.period = 26; D.v1.t1 = D.v1.t2 = D.v2.t1 = D.v2.t2 = 65536; D.latch = 0x55; C15.clk = C15.data = 0;
+	D.half = 37; D.loaded = -1; D.period = 26; D.v1.t1 = D.v1.t2 = D.v2.t1 = D.v2.t2 = 65536; D.chgt = -1000; D.vt = 0; D.latch = 0x55; C15.clk = C15.data = 0;
 	for (e = 0; e < 200; e++) { go(D.t + 20000); if (idle() && e > 20) break; }
 	D.want = D.t; D.on = 1; D.last = c64_now(); awake(0);
 	return 1;
