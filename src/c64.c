@@ -82,9 +82,11 @@ int c64_rd(int a)
 	if (a < 0xde00) { a &= 15; if (a == 0) { u8 o = C.c2.pra | ~C.c2.ddra; if (D15.awake) drive_sync(t); return (o & 0x3f) | (D15.on ? drive_lines() : (o & 0x10 ? 0 : 0x40) | (o & 0x20 ? 0 : 0x80)); } if (a == 1) { if ((C.c2.cra | C.c2.crb) & 2) cia_sync(&C.c2, t); return pbtimers(&C.c2, C.c2.prb | ~C.c2.ddrb); } if (a == 2) return C.c2.ddra; if (a == 3) return C.c2.ddrb; return cia_read(&C.c2, a, t); }
 	return a < 0xe000 && a >= 0xde00 ? cart_read(a) : cart_id(a);
 }
+struct sidev volq[VOLQ]; int volq_n;
 struct sidev sidq[SIDQ]; volatile u32 sidq_head, sidq_tail;
 static void sid_write(int r, int v, u32 t)
 {
+	if (r == 24) { if (C.sidon && volq_n < VOLQ) { struct sidev *q = &volq[volq_n++]; q->t = t; q->val = v; } C.sid[r] = v; return; }
 	if (C.sidon && r < 25 && C.sid[r] != v && sidq_head - sidq_tail < SIDQ) { struct sidev *q = &sidq[sidq_head & (SIDQ - 1)]; q->t = t; q->reg = r; q->val = v; sidq_head++; }
 	C.sid[r] = v;
 }

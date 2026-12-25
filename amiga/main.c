@@ -313,7 +313,7 @@ static int run(const char *path, int want, ULONG limit)
 		if (limit) { int q = n % 100; if (n > 200 && q < 8) C.joy2 &= ~16; if (n > 200 && q > 50 && q < 58) C.joy1 &= ~16; if (q > 30 && q < 36) C.keys[7] |= 16; }     /* a test: press things */
 		x = tick();
 		snd_frame(C.clk, due); C.v.show = skip ? 0 : show_line;
-		frame();
+		{ u32 c0 = C.clk; frame(); snd_done(c0, C.clk); }
 		if (!skip) { md++; if (showcpu) { light(); overlay(); } if (msgtime) show_message(); { ULONG w = limit ? tick() : 0; show_frame(); if (limit) { w = tick() - w; sent += w; ss[C.ram[0x2f0] & 15] += w; } } }
 		x = tick() - x; busy += x; mb += x;
 		mn++;
@@ -334,7 +334,7 @@ static int run(const char *path, int want, ULONG limit)
 	close_display(); flash_save(path); disk_out();
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
-	if (limit) printf("  sound: %u writes, %u interrupts, %u late\n", snd_events, snd_ints, snd_late);
+	if (limit) printf("  sound: %u writes, %u interrupts, %u late, %u frames of voices, %u gaps\n", snd_events, snd_ints, snd_late, snd_digi, snd_gaps);
 	if (limit) { printf("  each second (* 1541):"); for (i = 0; i < nsec; i++) printf(" %d%s", sec[i] & 0x7fff, sec[i] & 0x8000 ? "*" : ""); printf("\n"); }
 	return 0;
 }

@@ -3,13 +3,18 @@
  * The emulator does a frame of the C64 in some milliseconds, so what it writes
  * in the SID goes to a queue with its time, and a software interrupt of
  * timer.device gives it to the card at the right moment, a frame later. The
- * card is only used through trinity.library. */
+ * card is only used through trinity.library.
+ *
+ * The SID has no samples: for a voice, a program moves the volume some thousands
+ * of times per second. That is too fast for an interrupt, and the card plays it
+ * very low, so those frames are made a sample, and Paula plays them. */
 #include <string.h>
 #include <exec/types.h>
 #include <exec/interrupts.h>
 #include <exec/memory.h>
 #include <exec/libraries.h>
 #include <devices/timer.h>
+#include <devices/audio.h>
 #include <proto/exec.h>
 #include <proto/timer.h>
 #include <clib/alib_protos.h>
@@ -22,7 +27,9 @@ static struct Library *TntBase; static struct tcore *core;
 static struct MsgPort port; static struct Interrupt softint; static struct timerequest req; static int running, model, devopen;
 static ULONG freq;                              /* of the E clock */
 static volatile u32 anchor_c, anchor_e;         /* this cycle of the C64 sounds at this time */
-u32 snd_events, snd_ints, snd_late;
+u32 snd_events, snd_ints, snd_late, snd_digi, snd_gaps;
+/* the volume, for the interrupt: it is written once per frame, when the frame is done */
+static struct sidev vq[256]; static volatile u32 vq_head, vq_tail;
 
 static struct tcore *OpenCore(ULONG id) { register struct Library *a6 __asm("a6") = TntBase; register ULONG d0 __asm("d0") = id; __asm volatile("jsr -42(%%a6)" : "+r"(d0) : "r"(a6) : "d1", "a0", "a1", "cc", "memory"); return (struct tcore *)d0; }
 static void CloseCore(struct tcore *c) { register struct Library *a6 __asm("a6") = TntBase; register struct tcore *a0 __asm("a0") = c; __asm volatile("jsr -48(%%a6)" : "+r"(a0) : "r"(a6) : "d0", "d1", "a1", "cc", "memory"); }
@@ -47,10 +54,86 @@ static void __attribute__((noinline)) serve(void)
 		buf[n++] = q->reg; buf[n++] = q->val; sidq_tail++; snd_events++;
 		if (n == 64) { buf[n] = 255; WriteRegs(core, buf); n = 0; }
 	}
+	while (vq_tail != vq_head) {
+		struct sidev *q = &vq[vq_tail & 255]; u32 w = when(q->t);
+		if ((s32)(w - now) > 25) { if ((s32)(next - w) > 0) next = w; break; }
+		if (n == 64) { buf[n] = 255; WriteRegs(core, buf); n = 0; }
+		buf[n++] = 24; buf[n++] = q->val; vq_tail++; snd_events++;
+	}
 	if (n) { buf[n] = 255; WriteRegs(core, buf); }
 	if ((s32)(next - now) < 40) next = now + 40;
 	req.tr_time.tv_secs = e.ev_hi + (next < now); req.tr_time.tv_micro = next;
 	req.tr_node.io_Command = TR_ADDREQUEST; BeginIO((struct IORequest *)&req);
+}
+
+/* ---- voices, by Paula: two channels, a sample per frame ------------------------ */
+#define PER 322                 /* 11 kHz */
+#define BUFS 4
+#define BUFLEN 512
+static struct MsgPort *aport; static struct IOAudio *aio[BUFS][2], *aalloc; static BYTE *asamp; static int busy[BUFS], nextbuf, talking, chans[2]; static u32 sfrac; static s32 dc, lastvol = 8;
+static void digi_close(void)
+{
+	int i, k;
+	for (i = 0; i < BUFS; i++) for (k = 0; k < 2; k++) if (aio[i][k]) { if (busy[i]) { AbortIO((struct IORequest *)aio[i][k]); WaitIO((struct IORequest *)aio[i][k]); } FreeVec(aio[i][k]); aio[i][k] = 0; }
+	memset(busy, 0, sizeof busy); talking = 0;
+	if (aalloc) { if (aalloc->ioa_Request.io_Device) CloseDevice((struct IORequest *)aalloc); FreeVec(aalloc); aalloc = 0; }
+	if (aport) { DeleteMsgPort(aport); aport = 0; }
+	if (asamp) { FreeVec(asamp); asamp = 0; }
+}
+static int digi_open(void)
+{
+	static UBYTE pairs[4] = { 3, 5, 10, 12 }; int i, k, m;
+	if (asamp) return 1;
+	if (!(aport = CreateMsgPort()) || !(aalloc = AllocVec(sizeof *aalloc, MEMF_PUBLIC | MEMF_CLEAR)) || !(asamp = AllocVec((BUFS + 1) * BUFLEN, MEMF_CHIP | MEMF_CLEAR))) { digi_close(); return 0; }
+	aalloc->ioa_Request.io_Message.mn_ReplyPort = aport; aalloc->ioa_Request.io_Message.mn_Length = sizeof *aalloc; aalloc->ioa_Data = pairs; aalloc->ioa_Length = 4;
+	if (OpenDevice((STRPTR)"audio.device", 0, (struct IORequest *)aalloc, 0)) { aalloc->ioa_Request.io_Device = 0; digi_close(); return 0; }
+	m = (int)aalloc->ioa_Request.io_Unit; for (i = k = 0; i < 4 && k < 2; i++) if (m & (1 << i)) chans[k++] = 1 << i;
+	for (i = 0; i < BUFS; i++) for (k = 0; k < 2; k++) { if (!(aio[i][k] = AllocVec(sizeof *aalloc, MEMF_PUBLIC))) { digi_close(); return 0; } *aio[i][k] = *aalloc; aio[i][k]->ioa_Request.io_Unit = (struct Unit *)chans[k]; }
+	return 1;
+}
+static void put(BYTE *d, int len)
+{
+	int k, b = nextbuf;
+	for (k = 0; k < 2; k++) {
+		struct IOAudio *a = aio[b][k];
+		a->ioa_Request.io_Command = CMD_WRITE; a->ioa_Request.io_Flags = ADIOF_PERVOL; a->ioa_Data = (UBYTE *)d; a->ioa_Length = len; a->ioa_Period = PER; a->ioa_Volume = 64; a->ioa_Cycles = 1;
+		BeginIO((struct IORequest *)a);
+	}
+	busy[b] = 1; nextbuf = (b + 1) % BUFS;
+}
+/* the volume between two cycles, as a sample */
+static void talk(u32 c0, u32 c1)
+{
+	int i, k, n, out = 0; u32 step, t = c0; s32 v = lastvol << 8; const struct sidev *q = volq, *e = volq + volq_n; BYTE *d;
+	sfrac += (u32)((unsigned long long)(c1 - c0) * (freq * 5 / PER) * 65536 / 985248); n = sfrac >> 17 << 1; sfrac -= (u32)n << 16;
+	if (n > BUFLEN) n = BUFLEN; if (!n) return;
+	for (i = 0; i < BUFS; i++) if (busy[i]) { if (CheckIO((struct IORequest *)aio[i][0]) && CheckIO((struct IORequest *)aio[i][1])) { for (k = 0; k < 2; k++) WaitIO((struct IORequest *)aio[i][k]); busy[i] = 0; } else out++; }
+	if (out >= BUFS - 1) { snd_gaps++; return; }            /* it goes behind */
+	if (!out) { if (talking) snd_gaps++; put(asamp + BUFS * BUFLEN, 200); }         /* some silence first, to have time */
+	d = asamp + nextbuf * BUFLEN; step = ((c1 - c0) << 8) / n; t = 0;
+	for (i = 0; i < n; i++) {
+		s32 s; t += step; while (q < e && (s32)(q->t - (c0 + (t >> 8))) < 0) { v = (q->val & 15) << 8; q++; }
+		dc += (v - dc) >> 7; s = (v - dc) * 17 >> 8; d[i] = s > 127 ? 127 : s < -128 ? -128 : s;
+	}
+	put(d, n); snd_digi++;
+}
+/* a frame of the C64 is done, from the cycle c0 to c1 */
+static int volwas = -1;
+static void vol(u32 t, int v) { if (v != volwas && vq_head - vq_tail < 256) { struct sidev *q = &vq[vq_head & 255]; q->t = t; q->val = v; vq_head++; volwas = v; } }
+void snd_done(u32 c0, u32 c1)
+{
+	int i, m;
+	if (!running) { volq_n = 0; return; }
+	if (volq_n >= 16 && digi_open()) {      /* it talks: the music stays at the same volume */
+		if (!talking) dc = (volq[0].val & 15) << 8;
+		for (i = m = 0; i < volq_n; i++) m += volq[i].val & 15;
+		talk(c0, c1); talking = 10; m = (m + volq_n / 2) / volq_n; vol(c0, (volq[0].val & 0xf0) | (m > 15 ? 15 : m));
+	} else {
+		if (talking) { talk(c0, c1); if (!--talking) sfrac = 0; }
+		for (i = 0; i < volq_n; i++) vol(volq[i].t, volq[i].val);
+	}
+	if (volq_n) lastvol = volq[volq_n - 1].val & 15;
+	volq_n = 0;
 }
 
 int snd_open(ULONG e, int m)
@@ -74,15 +157,15 @@ void snd_start(void)
 {
 	struct EClockVal e;
 	if (!core || running) return;
-	sidq_tail = sidq_head; all(1); ReadEClock(&e); anchor_c = C.clk; anchor_e = e.ev_lo + freq / 40;
-	snd_events = snd_ints = snd_late = 0; running = 1; C.sidon = 1;
+	sidq_tail = sidq_head; vq_tail = vq_head; volq_n = 0; volwas = -1; all(1); ReadEClock(&e); anchor_c = C.clk; anchor_e = e.ev_lo + freq / 40;
+	snd_events = snd_ints = snd_late = snd_digi = snd_gaps = 0; running = 1; C.sidon = 1;
 	req.tr_time.tv_secs = e.ev_hi; req.tr_time.tv_micro = e.ev_lo + 100; req.tr_node.io_Command = TR_ADDREQUEST; SendIO((struct IORequest *)&req);
 }
 void snd_stop(void)
 {
 	C.sidon = 0;
 	if (running) { running = 2; Disable(); running = 0; Enable(); if (!CheckIO((struct IORequest *)&req)) AbortIO((struct IORequest *)&req); { int i; for (i = 0; i < 100 && !CheckIO((struct IORequest *)&req); i++); } }
-	snd_silence();
+	digi_close(); snd_silence();
 }
 /* each frame: the cycle c is now, at the time e */
 void snd_frame(u32 c, u32 e) { if (!running) return; Disable(); anchor_c = c; anchor_e = e + freq / 50; Enable(); }

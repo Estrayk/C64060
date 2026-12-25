@@ -78,6 +78,8 @@ extern u32 disk_busy;   /* it counts what is read and written, for a light */
 /* what the program writes in the SID, with its time */
 #define SIDQ 8192
 struct sidev { u32 t; u8 reg, val; u16 pad; }; extern struct sidev sidq[SIDQ]; extern volatile u32 sidq_head, sidq_tail;
+#define VOLQ 2048       /* the volume goes apart: some programs talk with it */
+extern struct sidev volq[VOLQ]; extern int volq_n;
 extern struct c64 C; extern struct drive D15; extern struct buslines C15;
 int  c64_init(const u8 *bas, const u8 *ker, const u8 *chr);
 void c64_reset(void);
