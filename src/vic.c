@@ -154,7 +154,7 @@ static void hborder(int a, int b, int col) { for (; a < b && a & 7; a++) lbuf[a 
 static void next37(void) { VP; int i; if (V.dma >> 3) for (i = 3; i < 8; i++) if (V.dma >> i & 1) fetch(i); }
 static void cycle1(void)
 { VP;
-	if (V.raster == LINES - 1) { V.raster = 0; V.vcbase = 0; V.den = 0; V.frames++; V.linesig[V.frames * 5 % LINES] = 0; if (V.lutcool && !--V.lutcool) V.dirty = 1; V.lutn = 0; C.evok = C.c1.nxtok = C.c2.nxtok = 0; /* no CIA goes for too long without being done */ } else V.raster++;
+	if (V.raster == LINES - 1) { V.raster = 0; V.vcbase = 0; V.den = 0; V.frames++; if (D15.awake) drive_sync(C.clk); if (C.disk.autorun && D15.always) disk_autorun(); V.linesig[V.frames * 5 % LINES] = 0; if (V.lutcool && !--V.lutcool) V.dirty = 1; V.lutn = 0; C.evok = C.c1.nxtok = C.c2.nxtok = 0; /* no CIA goes for too long without being done */ } else V.raster++;
 	if (V.raster) rastercheck(V.t);
 	V.t0 = V.t; V.t++; V.cyc = 2; V.mok = 0;
 }

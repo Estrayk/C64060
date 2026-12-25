@@ -45,6 +45,17 @@ struct vic {
 };
 struct cart { int type, banks, bank; u8 game, exrom, hgame, hexrom, fstate[2], fid[2], dirty[2][128]; u8 *base, *mem; };
 struct disk { u8 *img; u32 size; int kind, tracks, dirty, needs, used, autorun; };        /* needs: it sent programs to the drive */
+struct via { u8 orb, ora, ddrb, ddra, acr, pcr, ifr, ier, sr, t2l, arm1, arm2; u16 latch; u32 t1, t2; };    /* t1, t2: when they get to the end */
+struct drive {
+	struct cpu6502 cpu; u8 *mem;
+	u32 t, end, want, last, frac;   /* done up to t; last: in cycles of the C64 */
+	u32 next; int period, pos, len, motor, sync, so, writing, half, loaded, gdirty; u8 latch;       /* next: the time of the next byte */
+	struct via v1, v2; u32 wptime;
+	int atn, clk, data;             /* 1 = low: ATN, and the lines that the drive pulls */
+	int on, awake;
+	u8 gcr[7700]; const u8 *rom; int always;   /* always: the KERNAL talks to it too */
+};
+struct buslines { int clk, data; };     /* the ones that the C64 pulls */
 struct c64 {
 	struct cpu6502 cpu;
 	u8 *ram, *base; const u8 *bas, *ker, *chr; u8 colram[1024];
@@ -63,7 +74,7 @@ struct c64 {
 	u8 nmi; u32 nmi_t; u8 nmi_old;
 	u8 keys[8], joy1, joy2, restore; struct cia c1, c2; struct vic v; u8 sid[32]; u32 rnd;
 };
-extern struct c64 C;
+extern struct c64 C; extern struct drive D15; extern struct buslines C15;
 int  c64_init(const u8 *bas, const u8 *ker, const u8 *chr);
 void c64_reset(void);
 void c64_line(void);
@@ -73,7 +84,9 @@ void cia_reset(struct cia *c); void cia_sync(struct cia *c, u32 t);
 int  cia_read(struct cia *c, int r, u32 t); void cia_write(struct cia *c, int r, int v, u32 t); u32 cia_next(struct cia *c);
 void vic_sync(u32 t); void vic_sync_c(u32 t); void vic_halt(u32 s, u32 e); void vic_rowsum(void); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
 void bank(void);
-int  disk_mount(u8 *image, u32 size); void disk_eject(void); void disk_start(void); void disk_eject_files(void); int c64_trap(void);
+int  disk_mount(u8 *image, u32 size); void disk_eject(void); void disk_start(void); void disk_autorun(void); void disk_eject_files(void); int c64_trap(void);
+void cpud_run(struct cpu6502 *); void cpud_setp(struct cpu6502 *);
+int  drive_on(void); void drive_off(void); void drive_sync(u32 t); void drive_bus(int atn, int clk, int data); int drive_lines(void); int drive_command(int sec, const u8 *p, int n); void drive_wait(u32 max); void drive_replay(int sa, const u8 *name, int n, u32 want, int closed); void drive_newtrack(void); void drive_poke(int a, int v); void drive_newdisk(void); void drive_flush(void); int drive_read(int a); void drive_write(int a, int v); u32 c64_now(void); void ctime_set(u32 t); int disk_real(void);
 int  cart_load(const u8 *d, u32 size); void cart_free(void); void cart_reset(void); void cart_map(int p);
 void cart_write(int a, int v); int cart_read(int a); void cart_flash(int a, int v); int c64_read(int a); void c64_write(int a, int v); int c64_rd(int a); void c64_wr(int a, int v); int cart_id(int a); u8 *cart_data(int chip, int bank);
 #endif

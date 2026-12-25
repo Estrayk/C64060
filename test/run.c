@@ -15,7 +15,7 @@ static int start(const char *n)
 {
 	int z, a; u8 *p = load(n, &z); if (!p) return 0;
 	if (!memcmp(p, "C64 CART", 8)) { int e = cart_load(p, z); if (e) { printf("cartridge: error %d\n", e); return 0; } c64_reset(); return 1; }
-	if (z == 174848 || z == 819200 || z == 196608 || z == 175531) { cart_free(); if (disk_mount(p, z)) return 0; disk_start(); return 1; }
+	if (z == 174848 || z == 819200 || z == 196608 || z == 175531) { cart_free(); if (disk_mount(p, z)) return 0; if (getenv("TRUE")) { D15.always = 1; ctime_set(C.clk); drive_on(); } disk_start(); return 1; }
 	a = p[0] | p[1] << 8; z -= 2; if (a + z > 65536) z = 65536 - a; memcpy(C.ram + a, p + 2, z);
 	a += z; C.ram[0x2d] = C.ram[0x2f] = C.ram[0x31] = C.ram[0xae] = a; C.ram[0x2e] = C.ram[0x30] = C.ram[0x32] = C.ram[0xaf] = a >> 8;
 	memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4; return 1;
@@ -31,10 +31,13 @@ int v_diff(const u32 *, u32 *);
 static void diff(int y, const u32 *c) { v_diff(c + 4, shadow[y]); }
 static void scenes(void) { static int sc = -1, i; if (getenv("SCENE") && C.ram[0x2f0] != sc) printf("frame %d scene %d\n", i, sc = C.ram[0x2f0]); i++; }
 void __attribute__((noinline)) bench_frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line(); }
+static void dumps(void) { if (getenv("DDUMP") && D15.mem) { FILE *f = fopen(getenv("DDUMP"), "wb"); int i; fwrite(D15.mem, 1, 65536, f); fclose(f); printf("drive a %02x x %02x y %02x pc %04x motor %d so %d sync %d half %d fv %d atn %d clk %d/%d data %d/%d orb1 %02x v2 orb %02x\n", D15.cpu.a, D15.cpu.x, D15.cpu.y, D15.cpu.pc, D15.motor, D15.so, D15.sync, D15.half, D15.cpu.fv, D15.atn, D15.clk, C15.clk, D15.data, C15.data, D15.v1.orb, D15.v2.orb); for (i = 0; i < 16; i++) printf("%02x ", D15.mem[i]); puts(""); }
+	if (getenv("CDUMP")) { FILE *f = fopen(getenv("CDUMP"), "wb"); fwrite(C.ram, 1, 65536, f); fclose(f); } }
 int main(int c, char **v)
 {
 	int k;
 	if (!c64_init(rom(v[1], "basic"), rom(v[1], "kernal"), rom(v[1], "char"))) return 1;
+	if (!getenv("NO1541")) D15.rom = rom(v[1], "d1541");
 	C.v.show = c > 2 && strcmp(v[3], "-") ? show : 0;
 	C.testing = !getenv("NOTEST"); C.single = !getenv("BATCH");
 	boot();
@@ -50,7 +53,8 @@ int main(int c, char **v)
 		while (fgets(n, 400, stdin)) { n[strcspn(n, "\n")] = 0; id++; fflush(stdout);
 			if (!fork()) { int s, j; char b[400]; u32 b0 = C.clk;
 				C.v.show = 0; if (!start(n)) _exit(3);
-				for (s = 1; s <= 200; s++) {    /* fifths of a second */
+				for (s = 1; s <= (getenv("FIFTHS") ? atoi(getenv("FIFTHS")) : 200); s++) {    /* fifths of a second */
+					if (getenv("SWAP") && s == atoi(getenv("SWAPAT"))) { int q; u8 *w = load(getenv("SWAP"), &q); disk_mount(w, q); }
 					C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8);
 					if (s > 15 && s % 10 == 0) switch (s / 10 % 6) { case 0: C.keys[7] = 16; break; case 1: C.joy2 = 0xef; break; case 2: C.joy1 = 0xef; break; case 3: C.keys[0] = 16; break; case 4: C.keys[4] = 128; break; case 5: C.keys[0] = 2; break; }
 					if (s % 40 == 0) { C.v.show = show; memset(pic, 0, sizeof pic); { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } }
@@ -58,21 +62,21 @@ int main(int c, char **v)
 					if (getenv("SPRDBG") && s == 80) { int q; for (q = 0; q < 47; q++) fprintf(stderr, "%02x ", C.v.r[q]); fprintf(stderr, "disp %02x dma %02x\n", C.v.disp, C.v.dma); { int m = (~(C.c2.pra | ~C.c2.ddra) & 3) << 14, sc = m | (C.v.r[0x18] & 0xf0) << 6; for (q = 0; q < 8; q++) { int a = m | C.ram[sc + 0x3f8 + q] << 6, w; fprintf(stderr, "%d ptr %04x:", q, a); for (w = 0; w < 63; w++) fprintf(stderr, "%02x", C.ram[a + w]); fprintf(stderr, "\n"); } } }
 					if (s % 40 == 0) { FILE *f; sprintf(b, "%s/%02d_%d.pgm", v[3], id, s / 40); f = fopen(b, "wb"); fprintf(f, "P5 504 312 255\n"); fwrite(pic, 1, 504 * 312, f); fclose(f); C.v.show = 0; }
 				}
-				j = C.cpu.halt; if (C.disk.img) printf("[needs %d] ", C.disk.needs); printf("%02d %s halt %d pc %04x clk %u slow %u of %u\n", id, strrchr(n, '/') + 1, j, C.cpu.pc, C.clk, C.v.slow, C.v.frames * 312); fflush(stdout); _exit(0); }
+				dumps(); j = C.cpu.halt; if (C.disk.img) printf("[needs %d drive %d%d pc %04x tr %d] ", C.disk.needs, D15.on, D15.awake, D15.cpu.pc, D15.half); printf("%02d %s halt %d pc %04x clk %u slow %u of %u\n", id, strrchr(n, '/') + 1, j, C.cpu.pc, C.clk, C.v.slow, C.v.frames * 312); fflush(stdout); _exit(0); }
 			wait(&st); if (!WIFEXITED(st) || WEXITSTATUS(st)) printf("%02d CRASH %s\n", id, n);
 		}
 		return 0;
 	}
 	if (c > 4 && !strcmp(v[2], "type")) {    /* type disk text: keys for the BASIC, / is RETURN */
-		int z; u8 *p = load(v[3], &z); const char *t = v[4]; u32 e; if (disk_mount(p, z)) return 1; C.testing = 0;
+		int z; u8 *p = load(v[3], &z); const char *t = v[4]; u32 e; if (disk_mount(p, z)) return 1; C.testing = 0; if (getenv("TRUE")) { D15.always = 1; ctime_set(C.clk); drive_on(); }
 		while (*t) { while (C.ram[198]) c64_line(); for (z = 0; z < 10 && *t; z++, t++) C.ram[631 + z] = *t == '/' ? 13 : *t; C.ram[198] = z; }
-		e = C.clk + 12000000; while ((s32)(e - C.clk) > 0) c64_line(); text(); printf("dirty %d needs %d\n", C.disk.dirty, C.disk.needs);
+		e = C.clk + (getenv("LONG") ? atoi(getenv("LONG")) : 12000000); while ((s32)(e - C.clk) > 0) c64_line(); text(); printf("dirty %d needs %d drive on %d awake %d pc %04x t %u half %d\n", C.disk.dirty, C.disk.needs, D15.on, D15.awake, D15.cpu.pc, D15.t, D15.half);
 		if (c > 5) { FILE *f = fopen(v[5], "wb"); fwrite(p, 1, z = C.disk.size, f); fclose(f); } return 0; }
 	if (c > 2) {
 		u32 e; if (c > 4 && !start(v[4])) return 1; e = C.clk + atoi(v[2]); while ((s32)(e - C.clk) > 0 && C.exitcode < 0) c64_line();
 		text(); printf("exit %d, pc %04x, clk %u, raster %d\n", C.exitcode, C.cpu.pc, C.clk, C.v.raster);
 		if (getenv("REGS")) { for (k = 0; k < 47; k++) printf("%02x%s", C.v.r[k], k % 16 == 15 ? "\n" : " "); printf("\nport %02x ddr %02x a %02x x %02x y %02x s %02x p %02x c1 cra %02x mask %02x icr %02x ta %04x/%04x irq %d\n", C.port, C.ddr, C.cpu.a, C.cpu.x, C.cpu.y, C.cpu.s & 255, C.cpu.p, C.c1.cra, C.c1.mask, C.c1.icr, C.c1.t[0].cnt, C.c1.t[0].latch, C.cpu.irq); for (k = -24; k < 24; k++) printf(k ? "%02x " : "|%02x ", C.ram[(C.cpu.pc + k) & 65535]); puts(""); }
-		if (getenv("DUMP")) { FILE *f = fopen(getenv("DUMP"), "wb"); fwrite(C.ram, 1, 65536, f); fclose(f); }
+		dumps(); if (getenv("DUMP")) { FILE *f = fopen(getenv("DUMP"), "wb"); fwrite(C.ram, 1, 65536, f); fclose(f); }
 		if (C.v.show) { FILE *f = fopen(v[3], "wb"); fprintf(f, "P6 504 312 255\n"); for (k = 0; k < 312 * 504; k++) fwrite(pal[pic[k]], 1, 3, f); fclose(f); }
 	} else {
 		char n[400]; int cy, st;

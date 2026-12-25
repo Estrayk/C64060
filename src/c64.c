@@ -47,12 +47,15 @@ u32 c64_time(void)
 	if (C.stepping && (s32)(e - C.st_from) > 0) { int left = st_left; if (st_left) st_left--; return stretch(e - C.st_from, left, 0) - 1; }
 	return e - 1;
 }
+static u32 ctime;
+u32 c64_now(void) { return ctime; }
+void ctime_set(u32 t) { ctime = t; }
 void bank(void)
 {
 	int p = (C.port | ~C.ddr) & 7, i; struct cpu6502 *u = &C.cpu;
 	for (i = 0; i < 8; i++) u->rdmap[i] = u->pcmap[i] = 0;
 	if ((p & 3) == 3) for (i = 2; i < 4; i++) u->rdmap[i] = u->pcmap[i] = 65536;
-	if (p & 2) for (i = 6; i < 8; i++) { u->rdmap[i] = 65536; u->pcmap[i] = C.disk.img ? 131072 : 65536; }       /* with a disk, the one with traps */
+	if (p & 2) for (i = 6; i < 8; i++) { u->rdmap[i] = 65536; u->pcmap[i] = C.disk.img && !D15.awake ? 131072 : 65536; }       /* with a disk, the one with traps */
 	u->io = 0;
 	if (p & 3) { if (p & 4) { u->rdmap[5] = 1; u->pcmap[5] = 131072; u->io = 1; } else u->rdmap[5] = u->pcmap[5] = 65536; }
 	if (C.cart.type >= 0) { void (*o)(struct cpu6502 *) = C.core; cart_map(p); if (o != C.core) c64_resched(); }
@@ -76,7 +79,7 @@ int c64_rd(int a)
 	if (a < 0xd800) { C.rnd = C.rnd * 1103515245 + 12345; a &= 31; return a == 0x1b ? (C.rnd >> 16) & 255 : a == 0x1c ? 0 : a >= 0x19 && a < 0x1b ? 0xff : 0; }
 	if (a < 0xdc00) return C.colram[a & 1023] | (C.rnd >> 8 & 0xf0);
 	if (a < 0xdd00) { a &= 15; if (a == 0) { cia_sync(&C.c1, t); return c1pa(); } if (a == 1) { cia_sync(&C.c1, t); return pbtimers(&C.c1, c1pb()); } if (a == 2) return C.c1.ddra; if (a == 3) return C.c1.ddrb; return cia_read(&C.c1, a, t); }
-	if (a < 0xde00) { a &= 15; if (a == 0) { u8 o = C.c2.pra | ~C.c2.ddra; return (o & 0x3f) | (o & 0x10 ? 0 : 0x40) | (o & 0x20 ? 0 : 0x80); } if (a == 1) { cia_sync(&C.c2, t); return pbtimers(&C.c2, C.c2.prb | ~C.c2.ddrb); } if (a == 2) return C.c2.ddra; if (a == 3) return C.c2.ddrb; return cia_read(&C.c2, a, t); }
+	if (a < 0xde00) { a &= 15; if (a == 0) { u8 o = C.c2.pra | ~C.c2.ddra; if (D15.awake) drive_sync(t); return (o & 0x3f) | (D15.on ? drive_lines() : (o & 0x10 ? 0 : 0x40) | (o & 0x20 ? 0 : 0x80)); } if (a == 1) { cia_sync(&C.c2, t); return pbtimers(&C.c2, C.c2.prb | ~C.c2.ddrb); } if (a == 2) return C.c2.ddra; if (a == 3) return C.c2.ddrb; return cia_read(&C.c2, a, t); }
 	return a < 0xe000 && a >= 0xde00 ? cart_read(a) : cart_id(a);
 }
 void c64_wr(int a, int v)
@@ -94,7 +97,13 @@ void c64_wr(int a, int v)
 	if (a < 0xdc00) { C.colram[a & 1023] = v & 15; return; }
 	if (a < 0xdd00) { cia_write(&C.c1, a, v, t); return; }
 	if (a >= 0xde00) { cart_write(a, v); return; }
-	if (a < 0xde00) { cia_write(&C.c2, a, v, t); if ((a & 15) == 0 || (a & 15) == 2) vic_bank(~(C.c2.pra | ~C.c2.ddra) & 3, t); }
+	if (a & 13) { cia_write(&C.c2, a, v, t); return; }
+	{
+		int o, n;
+		o = C.c2.pra | ~C.c2.ddra; cia_write(&C.c2, a, v, t); n = C.c2.pra | ~C.c2.ddra;
+		vic_bank(~(C.c2.pra | ~C.c2.ddra) & 3, t);
+		if ((o ^ n) & 0x38) { ctime = t; if (n & ~o & 8 && !D15.on && C.disk.img) disk_real(); if (D15.on) { drive_sync(t + 1); drive_bus(n >> 3 & 1, n >> 4 & 1, n >> 5 & 1); } }       /* the serial bus */
+	}
 }
 /* from a handler: something about interrupts or the bus is different; end the slice */
 void c64_resched(void) { C.evok = C.blok = 0; C.end -= C.cpu.cycles; C.cpu.cycles = 0; }

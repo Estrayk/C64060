@@ -11,7 +11,7 @@
 enum { T_TALK = 0xed09, T_LISTEN = 0xed0c, T_SECOND = 0xedb9, T_TKSA = 0xedc7, T_CIOUT = 0xeddd, T_UNTLK = 0xedef, T_UNLSN = 0xedfe, T_ACPTR = 0xee13 };
 static const u16 traps[] = { T_TALK, T_LISTEN, T_SECOND, T_TKSA, T_CIOUT, T_UNTLK, T_UNLSN, T_ACPTR };
 
-static struct chan { u8 *buf; u32 len, pos, size; u8 mode, own, type; char name[17]; u8 bt, bs; } ch[16];   /* mode: 0 closed, 1 read, 2 write, 3 a block */
+static struct chan { u8 *buf; u32 len, pos, size; u8 mode, own, type; char name[17]; u8 path[41], npath, bt, bs; u32 total; } ch[16], old;   /* mode: 0 closed, 1 read, 2 write, 3 a block */
 static u8 cmd[256], st[64]; static int ncmd, stpos, stlen, sa, role, opening;       /* role: 1 it listens, 2 it talks */
 
 /*---------------------------------------------------------------- the image */
@@ -126,12 +126,63 @@ static void writefile(struct chan *c)
 }
 
 /*---------------------------------------------------------------- the DOS */
-static void closech(int n) { struct chan *c = &ch[n]; if (c->mode == 2) { status(0, 0, 0); writefile(c); } if (c->own || c->buf) free(c->buf); memset(c, 0, sizeof *c); }
+/* What the program did with the files since the real drive was in use: the last
+ * one that is closed is in `old', the others are in their channels. The drive
+ * does the same now, as some loaders look at what the DOS leaves in its memory.
+ * For a long file, the first block has a link to one of the last ones meanwhile. */
+static int fresh = 1;   /* the drive does not know it */
+static void replay(int n, struct chan *c, int closed)
+{
+	u8 b[2], *first = 0, *p; int t = c->bt, s = c->bs, k, i; u32 bytes = c->pos;
+	if (!c->npath) return;
+	k = bytes ? (bytes - 1) / 254 : 0;
+	if (k > 3 && t && (p = first = sector(t, s))) {
+		int skip = (k - 2) & ~1;        /* even: the DOS changes between two buffers */
+		for (i = 0; i < skip + 1 && p; i++) { t = p[0]; s = p[1]; p = sector(t, s); }
+		if (p) { b[0] = first[0]; b[1] = first[1]; first[0] = t; first[1] = s; bytes -= skip * 254; drive_newtrack(); } else first = 0;
+	}
+	drive_replay(n, c->path, c->npath, bytes, closed);
+	if (first) { first[0] = b[0]; first[1] = b[1]; drive_newtrack(); }
+}
+static void tell(void)
+{
+	int i;
+	if (!fresh) return;
+	fresh = 0; if (old.npath) replay(old.type, &old, 1);
+	for (i = 0; i < 15; i++) if (ch[i].mode == 1 || ch[i].mode == 3) { replay(i, &ch[i], 0); if (ch[i].mode == 3 && ch[i].bt) { char q[24]; int l = 0, v[4], j; v[0] = i; v[1] = 0; v[2] = ch[i].bt; v[3] = ch[i].bs; q[l++] = 'U'; q[l++] = '1'; for (j = 0; j < 4; j++) { q[l++] = ' '; if (v[j] > 9) q[l++] = '0' + v[j] / 10; q[l++] = '0' + v[j] % 10; } drive_command(0x6f, (u8 *)q, l); drive_wait(1000000); } }
+	drive_wait(2000000);
+}
+/* A program wants the real drive: switch it on, and let its DOS look at the disk */
+int disk_real(void)
+{
+	if (D15.on) return 1;
+	if (!drive_on()) { D.needs++; return 0; }
+	drive_command(0x6f, (const u8 *)"I0", 2); drive_wait(3000000);
+	fresh = 1;
+	return 1;
+}
+static void closech(int n) { struct chan *c = &ch[n]; if (c->npath && c->mode == 1) { old = *c; old.type = n; old.buf = 0; fresh = 1; } if (c->mode == 2) { status(0, 0, 0); writefile(c); } if (c->own || c->buf) free(c->buf); memset(c, 0, sizeof *c); }
 static void closeall(void) { int i; for (i = 0; i < 15; i++) closech(i); }
 static void number(const u8 **p, const u8 *e, int *v) { while (*p < e && (**p < '0' || **p > '9')) ++*p; *v = 0; while (*p < e && **p >= '0' && **p <= '9') *v = *v * 10 + *(*p)++ - '0'; }
+/* what only a real drive can do; 0 = the disk is not for it */
+static int real(void)
+{
+	int a = cmd[3] | cmd[4] << 8, n = ncmd > 5 ? cmd[5] : 1, i;
+	if (cmd[0] == 'M' && cmd[1] == '-' && cmd[2] == 'R') {
+		if (!D15.rom) return 0;
+		if (!n) n = 1; if (n > 63) n = 63;
+		if (D15.on && a < 0x800) memcpy(st, D15.mem + a, n); else for (i = 0; i < n; i++) st[i] = a + i >= 0xc000 ? D15.rom[(a + i) & 16383] : 0;
+		stlen = n; stpos = 0; return 1;
+	}
+	if (!disk_real()) return 0;
+	tell();
+	if (cmd[0] == 'M' && cmd[1] == '-' && cmd[2] == 'W') { memcpy(D15.mem + 0x200, cmd, ncmd > 42 ? 42 : ncmd); for (i = 0; i < n && i + 6 < ncmd; i++) drive_poke(a + i, cmd[6 + i]); return 1; }
+	drive_flush(); drive_command(0x6f, cmd, ncmd); return 1;
+}
 static void command(void)
 {
 	const u8 *p, *e; int a, b, t, s; char *q; static u8 last[4];
+	if ((cmd[0] == 'M' && cmd[1] == '-') || cmd[0] == '&' || (cmd[0] == 'B' && cmd[1] == '-' && cmd[2] == 'E') || (cmd[0] == 'U' && cmd[1] >= '3' && cmd[1] <= '8') || (cmd[0] == 'U' && cmd[1] >= 'C' && cmd[1] <= 'H')) { status(0, 0, 0); if (real()) return; }
 	while (ncmd && cmd[ncmd - 1] == 13) ncmd--;
 	if (!ncmd) return;
 	cmd[ncmd] = 0; p = cmd; e = cmd + ncmd; status(0, 0, 0);
@@ -140,10 +191,10 @@ static void command(void)
 		u8 *x; p += 2; number(&p, e, &a); number(&p, e, &b); number(&p, e, &t); number(&p, e, &s); a &= 15;
 		if (!(x = sector(t, s))) { status(66, t, s); return; }
 		if (ch[a].mode != 3) { status(70, 0, 0); return; }
-		if (cmd[1] == '1' || cmd[1] == 'A') { memcpy(ch[a].buf, x, 256); ch[a].pos = 0; ch[a].len = 256; } else { memcpy(x, ch[a].buf, 256); D.dirty = 1; }
+		if (cmd[1] == '1' || cmd[1] == 'A') { memcpy(ch[a].buf, x, 256); ch[a].pos = 0; ch[a].len = 256; ch[a].bt = t; ch[a].bs = s; fresh = 1; } else { memcpy(x, ch[a].buf, 256); D.dirty = 1; }
 		return;
 	}
-	if (cmd[0] == 'U') { if (cmd[1] == 'J' || cmd[1] == 'I' || cmd[1] == ':' || cmd[1] == '9') { if (cmd[2] != '-' && cmd[2] != '+') { closeall(); status(73, 0, 0); } } else D.needs++; return; }
+	if (cmd[0] == 'U') { if (cmd[1] == 'J' || cmd[1] == 'I' || cmd[1] == ':' || cmd[1] == '9') { if (cmd[2] != '-' && cmd[2] != '+') { closeall(); old.npath = 0; if (D15.on) { drive_command(0x6f, cmd, ncmd); drive_wait(3000000); } status(73, 0, 0); } } else D.needs++; return; }
 	if (cmd[0] == 'B') {
 		while (p < e && *p != '-') p++; if (++p >= e) return;
 		if (*p == 'P') { number(&p, e, &a); number(&p, e, &b); if (ch[a & 15].mode == 3) ch[a & 15].pos = b & 255; }
@@ -166,6 +217,7 @@ static void open_(int n)
 	cmd[ncmd] = 0;
 	if (n == 15) { command(); return; }
 	closech(n); status(0, 0, 0); if (!ncmd) return;
+	c->npath = ncmd > 40 ? 40 : ncmd; memcpy(c->path, cmd, c->npath); fresh = 1;
 	if (*p == '#') { c->buf = calloc(1, 256); c->size = c->len = 256; c->mode = 3; return; }
 	if (*p == '$' && !n) { q = strchr(p, ':'); directory(c, q ? q + 1 : p + 1, q ? strlen(q + 1) : p[1] && p[1] != '0' ? strlen(p + 1) : 0); c->mode = 1; return; }
 	if (*p == '$') { int t = D.kind == 81 ? 40 : 18, s = 0, k = 0, i; u8 *y; while ((y = sector(t, s)) && k++ < 60) { for (i = k == 1 ? 0 : 2; i < 256; i++) put(c, y[i]); if (k == 1) { s = D.kind == 81 ? 3 : 1; continue; } if (!y[0]) break; t = y[0]; s = y[1]; } c->mode = 1; return; }
@@ -183,7 +235,7 @@ static void open_(int n)
 	if (len == 1 && *p == '*' && lastlen && D.used) { p = lastname; len = lastlen; }
 	if (!(e = find(p, len, type)) && !(e = n ? 0 : find(p, len, 2))) { status(62, 0, 0); return; }
 	for (lastlen = 0; lastlen < 16 && e[5 + lastlen] != 0xa0; lastlen++) lastname[lastlen] = e[5 + lastlen]; D.used = 1;
-	readfile(c, e); c->mode = 1;
+	readfile(c, e); c->mode = 1; c->bt = e[3]; c->bs = e[4];
 }
 
 /*---------------------------------------------------------------- the traps */
@@ -230,7 +282,8 @@ int c64_trap(void)
 	if (!D.img || u->pcmap[6] != 131072) return 0;
 	for (i = 0; i < 8 && traps[i] != pc; i++);
 	if (i == 8) return 0;
-	cpu6502_getp(u); u->halt = 0;
+	ctime_set(C.clk); cpu6502_getp(u); u->halt = 0;
+	C.c2.pra &= ~0x38; if (D15.on) drive_bus(0, 0, 0);      /* as the KERNAL leaves them */
 	switch (pc) {
 	case T_TALK: case T_LISTEN: role = a == 8 ? pc == T_TALK ? 2 : 1 : 0; sa = 0; opening = 0; if (!role) st90(0x80); break;
 	case T_SECOND: ZP[0x95] = a; if (role != 1) break;
@@ -238,7 +291,7 @@ int c64_trap(void)
 		break;
 	case T_TKSA: ZP[0x95] = a; if (role == 2) sa = a & 15; break;
 	case T_CIOUT: if (role != 1) { st90(0x80); break; }
-		if (opening || sa == 15) { if (ncmd < 250) cmd[ncmd++] = a; } else if (ch[sa].mode == 2) put(&ch[sa], a); else if (ch[sa].mode == 3) { ch[sa].buf[ch[sa].pos & 255] = a; ch[sa].pos = (ch[sa].pos + 1) & 255; } else st90(0x80);
+		if (opening || sa == 15) { if (ncmd < 255) cmd[ncmd++] = a; } else if (ch[sa].mode == 2) put(&ch[sa], a); else if (ch[sa].mode == 3) { ch[sa].buf[ch[sa].pos & 255] = a; ch[sa].pos = (ch[sa].pos + 1) & 255; } else st90(0x80);
 		break;
 	case T_UNLSN: if (role == 1) { if (opening) open_(sa); else if (sa == 15) command(); } opening = role = 0; break;
 	case T_UNTLK: role = 0; break;
@@ -260,10 +313,15 @@ int disk_mount(u8 *img, u32 z)
 	else if (z == 174848 || z == 175531) { D.kind = 64; D.tracks = 35; } else if (z == 196608 || z == 197376) { D.kind = 64; D.tracks = 40; } else return 1;
 	D.img = img; D.size = z; status(73, 0, 0);
 	memcpy(C.ram + 131072 + 0xe000, C.ker, 8192); for (i = 0; i < 8; i++) C.ram[131072 + traps[i]] = 0x02;
-	bank(); return 0;
+	drive_newdisk(); bank(); return 0;
 }
 /* as if it was typed: LOAD"*",8,1 and RUN */
+void disk_autorun(void)
+{       /* each frame, when the KERNAL works alone: RUN after the LOAD */
+	if (C.ram[198]) return;
+	if (D.autorun == 1 && C.ram[0xcc]) D.autorun = 2; else if (D.autorun == 2 && !C.ram[0xcc]) { D.autorun = 0; memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4; }
+}
 void disk_start(void) { memcpy(C.ram + 631, "L\xcf\"*\",8,1\r", 10); C.ram[198] = 10; D.autorun = 1; }
 /* what was being written goes to the image */
 void disk_eject_files(void) { closeall(); }
-void disk_eject(void) { closeall(); role = opening = ncmd = 0; memset(&D, 0, sizeof D); bank(); }
+void disk_eject(void) { drive_flush(); closeall(); role = opening = ncmd = 0; old.npath = 0; memset(&D, 0, sizeof D); bank(); }

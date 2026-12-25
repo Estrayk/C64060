@@ -13,6 +13,8 @@
 ;                  4K where to read, and $D000 can be I/O; writes to $00 and $01
 ;                  call C, and may change the table. The image of the ROMs is
 ;                  64K after the RAM
+;              4 = the 1541 drive: RAM below $1800, ROM from $8000 up; from $1800
+;                  to $7FFF, and writes from $0800 up, call C
 ;   PAGE_COST  1 = indexed reads that cross a page take one cycle more
 ;              (default: 1 for NMOS; 0 for the 65C02, as Gearlynx does)
 ;   UNSTABLE   constant of the unstable ANE and LXA opcodes ($ee is usual, 0 as Atari800)
@@ -222,6 +224,10 @@ RDCHK	macro				; label of the I/O path
 	cmp.w	#RDLO,d7
 	bcc.w	\1
 	endif
+	ifeq	MEM_MODE-4
+	cmp.w	#$1800,d7
+	bcc.w	\1
+	endif
 	endm
 
 WRCHK	macro				; label of the I/O or ROM path
@@ -235,6 +241,10 @@ WRCHK	macro				; label of the I/O or ROM path
 	endif
 	ifeq	MEM_MODE-3
 	cmp.w	#WRLO,d7
+	bcc.w	\1
+	endif
+	ifeq	MEM_MODE-4
+	cmp.w	#$0800,d7
 	bcc.w	\1
 	endif
 	endm
@@ -1027,7 +1037,7 @@ GO:
 	ifne	IDLE_SKIP
 	tst.l	IDLED(a6)
 	bne.w	IDLEAGAIN
-	ifeq	MEM_MODE-3
+	ifge	MEM_MODE-3
 	subq.b	#1,IDCNT(a6)		; it takes time to look: now and then
 	bpl.b	idx
 	move.b	#7,IDCNT(a6)
@@ -1248,9 +1258,59 @@ ZWRAP:
 	rts
 
 	ifne	MEM_MODE
+; MEM_MODE 4: the access would be after the end of the run, when the bus may be
+; different: the opcode is not done (absolute addresses only, not RMW), and it
+; comes back with some cycles left
+NOTYET	macro
+	ifeq	MEM_MODE-4
+	bge.b	ny\@
+	tst.w	d7
+	bmi.b	ny\@
+	tst.l	DEFER(a6)
+	bne.b	ny\@
+	move.l	d0,-(sp)
+	moveq	#0,d0
+	move.b	-3(a2),d0
+	lea	ABSOP,a0
+	tst.b	(a0,d0.l)
+	beq.b	nz\@
+	move.w	-2(a2),d0
+	ror.w	#8,d0
+	cmp.w	d7,d0
+	bne.b	nz\@
+	move.l	(sp)+,d0
+	addq.l	#4,sp
+	add.l	d0,d6
+	subq.l	#3,a2
+	moveq	#0,d7
+	moveq	#0,d0
+	bra.w	EXIT
+nz\@:	move.l	(sp)+,d0
+ny\@:
+	endif
+	endm
+	ifeq	MEM_MODE-4
+ABSOP:	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0
+	dc.b	0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+	endif
 ; d7 = address, d0 = cycles -> d7 = value (bits 8-31 zero), d0 = 0
 HWREAD:
 	sub.l	d0,d6
+	NOTYET
 	ifeq	MEM_MODE-3
 	move.l	d7,d0
 	lsr.l	#8,d0
@@ -1269,6 +1329,16 @@ hrio:
 	endif
 	add.l	DEFER(a6),d6
 	clr.l	DEFER(a6)
+	ifeq	MEM_MODE-4
+	tst.w	d7
+	bpl.b	hr4
+	moveq	#0,d0
+	move.b	(a5,d7.l),d0
+	move.l	d0,d7
+	moveq	#0,d0
+	rts
+hr4:
+	endif
 	ifeq	MEM_MODE-2
 	cmp.b	#2,(a4,d7.l)
 	bne.w	hr1
@@ -1319,6 +1389,7 @@ HWSTORE:
 ; d7 = address, d0 = cycles, a1 = value -> d7 = 0, d0 = 0
 HWWRITE:
 	sub.l	d0,d6
+	NOTYET
 	add.l	DEFER(a6),d6
 	clr.l	DEFER(a6)
 	ifeq	MEM_MODE-2
@@ -1695,7 +1766,24 @@ op_30:	move.w	#$8080,d7		; BMI
 	NOTTAKEN
 	cnop	0,4
 op_50:	tst.b	FV(a6)			; BVC
+	ifeq	MEM_MODE-4
+	bne.b	bv1
+	cmp.b	#$fe,(a2)		; to itself: the next byte of the disk comes
+	bne.w	TAKEN			; at the end of this run. Whole rounds
+	subq.l	#1,d6
+	moveq	#3,d7
+	move.l	d6,d0
+	divu.w	d7,d0
+	moveq	#0,d7
+	clr.w	d0
+	swap	d0
+	addq.l	#1,d0
+	move.l	d0,d6
+	bra.w	TAKEN
+bv1:
+	else
 	beq.w	TAKEN
+	endif
 	NOTTAKEN
 	cnop	0,4
 op_70:	tst.b	FV(a6)			; BVS
@@ -2621,6 +2709,14 @@ is7:
 	cmp.l	#$d000,d0
 	bcs.w	is4
 	cmp.l	#$e000,d0
+	bcs.w	is6
+	endif
+	ifeq	MEM_MODE-4		; the serial bus and SYNC: new between two runs only
+	cmp.l	#$1800,d0
+	bls.w	is4
+	cmp.l	#$1c00,d0
+	beq.w	is4
+	cmp.l	#$8000,d0
 	bcs.w	is6
 	endif
 	ifeq	MEM_MODE-1		; the Lynx: joystick, switches, INTSET
