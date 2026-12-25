@@ -1,4 +1,4 @@
-/* main.c - Commodore 64 for the Amiga with 68060: a first program to try games
+/* main.c - Commodore 64 for the Amiga with 68060: the screen, the controls and the files
  *
  * Screen: AGA planar, or any graphics card through P96. Joystick by
  * lowlevel.library. The SID of the Trinity, see sound.c. No MMU, no FPU, no
@@ -28,16 +28,15 @@
 #include "../src/c64.h"
 #include "sound.h"
 
-#define NAME "C64060"
-#define VERSION "0.7"
-static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (25.12.2026)";
+#include "ui.h"
+static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (26.12.2026)"; unsigned long __stack = 65536;
 void v_c2pm(const u32 *, u32 *, u32 *, u32 *, u32 *, u32, u32 *);
 int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
 static ULONG tick(void) { struct EClockVal e; efreq = ReadEClock(&e); return e.ev_lo; }
@@ -162,7 +161,7 @@ static void show_message(void)
 }
 
 /* ---- keyboard and joystick ----------------------------------------------------- */
-static int newdisk, quit, paused, fast, port = 2, showcpu = 1; static UBYTE down[128], held[128];
+static int newdisk, quit, paused, fast, port, showcpu; static UBYTE down[128], held[128];
 /* Amiga key, C64 key: column * 8 + row; 64 + n: with shift */
 static const UBYTE keymap[][2] = {
 	{0x01,56},{0x02,59},{0x03,8},{0x04,11},{0x05,16},{0x06,19},{0x07,24},{0x08,27},{0x09,32},{0x0a,35},{0x0b,43},{0x0c,53},{0x00,57},{0x0d,48},
@@ -257,12 +256,12 @@ static int disk_in(const char *path, UBYTE *d, LONG z)
 	if (disk_mount(d, z)) { FreeVec(d); return 0; }
 	disk = d; return 1;
 }
-static int ask(char *, int, int);
+static const char *playing; static int ask(char *, int);
 static void change_disk(void)
 {
 	static char p[512]; UBYTE *d; LONG z;
 	newdisk = 0; ClearPointer(win);
-	if (ask(p, sizeof p, 1)) { if (!(d = load(p, &z))) message("CAN'T READ THAT FILE"); else message(disk_in(p, d, z) ? "DISK INSERTED" : "NOT A DISK IMAGE"); }
+	if (ask(p, sizeof p)) { if (!(d = load(p, &z))) message("CAN'T READ THAT FILE"); else message(disk_in(p, d, z) ? "DISK INSERTED" : "NOT A DISK IMAGE"); }
 	if (blank) SetPointer(win, (UWORD *)blank, 1, 16, 0, 0);
 	ActivateWindow(win); memset(down, 0, 128); memset(held, 0, 128); redraw();
 }
@@ -280,12 +279,12 @@ static int run(const char *path, int want, ULONG limit)
 	}
 	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
-	C.v.show = 0; quit = paused = fast = 0; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
+	playing = path; C.v.show = 0; quit = paused = fast = 0; port = cfg.port; showcpu = cfg.meter; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
 	disk_out(); drive_off(); D15.always = 0; cart_free(); msgtime = newdisk = metered = ledtime = 0; memset(digits, 0, sizeof digits);
 	if (isdisk(z) && memcmp(prg, "C64 CART", 8)) {
 		if (!disk_in(path, prg, z)) { fail("This is not a disk image that I know."); return 20; }
 		c64_reset(); for (i = 0; i < 130; i++) frame();
-		if (arg[A_TRUE]) { D15.always = 1; ctime_set(C.clk); drive_on(); }
+		if (cfg.drive) { D15.always = 1; ctime_set(C.clk); drive_on(); }
 		disk_start();
 	} else if (z > 80 && !memcmp(prg, "C64 CART", 8)) {
 		i = cart_load(prg, z); FreeVec(prg);
@@ -302,7 +301,7 @@ static int run(const char *path, int want, ULONG limit)
 	memset(sb, 0, sizeof sb); memset(sn, 0, sizeof sn); memset(ss, 0, sizeof ss); C.v.shadow = shadow[0]; C.v.changed = dirty; C.v.top = top; C.v.height = height;
 	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
 	C.v.slow = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } t0 = due = mt = tick();
-	if (!arg[A_NOSOUND] && snd_open(efreq, arg[A_8580] != 0)) snd_start();
+	if (cfg.sound) { snd_volume = cfg.volume; if (snd_open(efreq, cfg.sid8580)) snd_start(); else if (!limit) message("NO SOUND: I NEED A TRINITY"); }
 	while (!quit) {
 		ULONG x;
 		input();
@@ -339,27 +338,43 @@ static int run(const char *path, int want, ULONG limit)
 	return 0;
 }
 
-static int ask(char *path, int size, int disks)
+/* another disk, from the drawer of the game */
+static int ask(char *path, int size)
 {
-	static struct FileRequester *fr; int r = 0;
+	static struct FileRequester *fr; static char d[256]; int n = (char *)PathPart((STRPTR)playing) - playing;
+	if (!path) { if (fr) FreeAslRequest(fr); fr = 0; return 0; }
 	if (!AslBase && !(AslBase = OpenLibrary((STRPTR)"asl.library", 37))) return 0;
-	if (!fr) fr = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)NAME " " VERSION " by Estrayk", ASLFR_InitialDrawer, (ULONG)"PROGDIR:", ASLFR_DoPatterns, TRUE, ASLFR_InitialPattern, (ULONG)"#?.(prg|crt|d64|d71|d81)", ASLFR_InitialHeight, 220, TAG_DONE);
-	if (fr && AslRequestTags(fr, ASLFR_Window, (ULONG)(disks ? win : 0), ASLFR_InitialPattern, (ULONG)(disks ? "#?.(d64|d71|d81)" : "#?.(prg|crt|d64|d71|d81)"), TAG_DONE) && fr->fr_File[0]) { strncpy(path, (char *)fr->fr_Drawer, size - 1); AddPart((STRPTR)path, fr->fr_File, size); r = 1; }
-	if (!r && fr && !disks) { FreeAslRequest(fr); fr = 0; }
-	return r;
+	if (n > 255) n = 255;
+	memcpy(d, playing, n); d[n] = 0;
+	if (!fr) fr = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)"Insert a disk", ASLFR_InitialDrawer, (ULONG)d, ASLFR_DoPatterns, TRUE, ASLFR_InitialPattern, (ULONG)"#?.(d64|d81)", ASLFR_InitialHeight, 220, TAG_DONE);
+	if (!fr || !AslRequestTags(fr, ASLFR_Window, (ULONG)win, TAG_DONE) || !fr->fr_File[0]) return 0;
+	strncpy(path, (char *)fr->fr_Drawer, size - 1); return AddPart((STRPTR)path, fr->fr_File, size);
 }
 
 int hot_align(void);
 int main(int argc, char **argv)
 {
-	static char path[512]; struct RDArgs *rd = 0; int rc = 0, want;
+	static char path[512]; struct RDArgs *rd = 0; int rc = 0, direct = 0;
 	hot_align();
 	if (argc && !(rd = ReadArgs((STRPTR)TEMPLATE, arg, NULL))) { PrintFault(IoErr(), (STRPTR)NAME); return 20; }
 	if (OpenDevice((STRPTR)"timer.device", UNIT_ECLOCK, (struct IORequest *)&treq, 0)) return 20;
 	TimerBase = treq.tr_node.io_Device; LowLevelBase = OpenLibrary((STRPTR)"lowlevel.library", 40);
-	want = arg[A_AGA] ? 1 : arg[A_RTG] ? 2 : 0; if (arg[A_JOY1]) port = 1;
-	if (arg[A_FILE]) rc = run((char *)arg[A_FILE], want, arg[A_FRAMES] ? *(LONG *)arg[A_FRAMES] : 0);
-	else while (ask(path, sizeof path, 0)) run(path, want, 0);
+	ui_load();
+	if (arg[A_AGA]) cfg.display = D_AGA;
+	if (arg[A_RTG]) cfg.display = D_RTG;
+	if (arg[A_JOY1]) cfg.port = 1;
+	if (arg[A_TRUE]) cfg.drive = 1;
+	if (arg[A_NOSOUND]) cfg.sound = 0;
+	if (arg[A_8580]) cfg.sid8580 = 1;
+	if (arg[A_VOLUME]) { LONG v = *(LONG *)arg[A_VOLUME]; cfg.volume = v < 0 ? 0 : v > 15 ? 15 : v; }
+	if (arg[A_FILE]) { strncpy(path, (char *)arg[A_FILE], sizeof path - 1); direct = 1; }
+	else if (!argc) {       /* from the Workbench, with the icon of a game */
+		struct WBStartup *w = (struct WBStartup *)argv;
+		if (w->sm_NumArgs > 1 && NameFromLock(w->sm_ArgList[1].wa_Lock, (STRPTR)path, sizeof path)) direct = AddPart((STRPTR)path, (STRPTR)w->sm_ArgList[1].wa_Name, sizeof path);
+	}
+	if (direct) rc = run(path, cfg.display, arg[A_FRAMES] ? *(LONG *)arg[A_FRAMES] : 0);
+	else while (ui_choose()) run(cfg.game, cfg.display, 0);
+	ui_close(); ask(0, 0);
 	if (AslBase) CloseLibrary(AslBase);
 	if (LowLevelBase) CloseLibrary(LowLevelBase);
 	if (rd) FreeArgs(rd);

@@ -27,6 +27,8 @@ static struct Library *TntBase; static struct tcore *core;
 static struct MsgPort port; static struct Interrupt softint; static struct timerequest req; static int running, model, devopen;
 static ULONG freq;                              /* of the E clock */
 static volatile u32 anchor_c, anchor_e;         /* this cycle of the C64 sounds at this time */
+int snd_volume = 15;
+static int loud(int v) { return (v & 0xf0) | ((v & 15) * snd_volume + 7) / 15; }       /* register 24 with our volume */
 u32 snd_events, snd_ints, snd_late, snd_digi, snd_gaps;
 /* the volume, for the interrupt: it is written once per frame, when the frame is done */
 static struct sidev vq[256]; static volatile u32 vq_head, vq_tail;
@@ -96,7 +98,7 @@ static void put(BYTE *d, int len)
 	int k, b = nextbuf;
 	for (k = 0; k < 2; k++) {
 		struct IOAudio *a = aio[b][k];
-		a->ioa_Request.io_Command = CMD_WRITE; a->ioa_Request.io_Flags = ADIOF_PERVOL; a->ioa_Data = (UBYTE *)d; a->ioa_Length = len; a->ioa_Period = PER; a->ioa_Volume = 64; a->ioa_Cycles = 1;
+		a->ioa_Request.io_Command = CMD_WRITE; a->ioa_Request.io_Flags = ADIOF_PERVOL; a->ioa_Data = (UBYTE *)d; a->ioa_Length = len; a->ioa_Period = PER; a->ioa_Volume = 64 * snd_volume / 15; a->ioa_Cycles = 1;
 		BeginIO((struct IORequest *)a);
 	}
 	busy[b] = 1; nextbuf = (b + 1) % BUFS;
@@ -119,7 +121,7 @@ static void talk(u32 c0, u32 c1)
 }
 /* a frame of the C64 is done, from the cycle c0 to c1 */
 static int volwas = -1;
-static void vol(u32 t, int v) { if (v != volwas && vq_head - vq_tail < 256) { struct sidev *q = &vq[vq_head & 255]; q->t = t; q->val = v; vq_head++; volwas = v; } }
+static void vol(u32 t, int v) { v = loud(v); if (v != volwas && vq_head - vq_tail < 256) { struct sidev *q = &vq[vq_head & 255]; q->t = t; q->val = v; vq_head++; volwas = v; } }
 void snd_done(u32 c0, u32 c1)
 {
 	int i, m;
@@ -151,7 +153,7 @@ int snd_open(ULONG e, int m)
 	devopen = 1; snd_silence(); return 1;
 }
 /* all the registers as they were, or silence */
-static void all(int on) { UBYTE b[2 * 25 + 1]; int i; if (!core) return; for (i = 0; i < 25; i++) { b[i * 2] = i; b[i * 2 + 1] = on ? C.sid[i] : 0; } b[50] = 255; WriteRegs(core, b); }
+static void all(int on) { UBYTE b[2 * 25 + 1]; int i; if (!core) return; for (i = 0; i < 25; i++) { b[i * 2] = i; b[i * 2 + 1] = !on ? 0 : i == 24 ? loud(C.sid[i]) : C.sid[i]; } b[50] = 255; WriteRegs(core, b); }
 void snd_silence(void) { all(0); }
 void snd_start(void)
 {

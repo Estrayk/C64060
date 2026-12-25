@@ -3,4 +3,5 @@ int  snd_open(unsigned long eclock, int m8580); void snd_close(void);   /* 0 = t
 void snd_start(void); void snd_stop(void); void snd_silence(void);
 void snd_frame(unsigned int cycle, unsigned int eclock);
 void snd_done(unsigned int from, unsigned int to);
+extern int snd_volume;          /* 0 to 15 */
 extern unsigned int snd_events, snd_ints, snd_late, snd_digi, snd_gaps;
