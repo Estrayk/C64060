@@ -5,6 +5,7 @@
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef signed int s32;
 #define LCYC 63
 #define LINES 312
+#define NLUT 8          /* tables of colours, 4K each */
 #define NEVER 0x3fffffff
 
 struct cia {
@@ -27,10 +28,10 @@ struct vic {
 	u8 cbuf[40], kbuf[40]; u8 irq, vborder, mborder, dma, disp, disp57, expf, coll_ss, coll_sb;
 	u8 mc[8] __attribute__((aligned(4))), mcbase[8], sdat[8][4]; int rasterhit; u32 irq_t;
 	int bafrom;
-	u8 bpx[384]; u8 ysel[256], ylin[256]; u8 solid[LINES], ends, always, mok, hard;     /* hard: the log has something that vicfast.asm can not do */
+	u8 bpx[384]; u8 ysel[256], ylin[256]; u8 solid[LINES], ends, always, mok, hard, log20;     /* hard: the log has something that vicfast.asm can not do */
 	void *wl;
-	/* vlut.asm: 0 = no, 1 = characters, 2 = with multicolour, 3 and 4 with the other table */
-	int lutmode, lutkey[2], lutlast, lutn, lutcool, flatch, fmode; u32 (*lut)[2]; u32 *fcells; struct { u32 *cells; const u8 *font; u32 *dst; u16 *changed; u32 scroll, bg; } lv; u8 hot[LINES];
+	/* vlut.asm: 0 = no, 1 = characters, 2 = with multicolour, 3 and 4 with the second table... */
+	int lutmode, lutkey[NLUT], lutlast, lutn, lutcool, flatch, fmode; u32 (*lut)[2]; u32 *fcells; struct { u32 *cells; const u8 *font; u32 *dst; u16 *changed; u32 scroll, bg; } lv; u8 hot[LINES];
 	/* What was drawn on each line: a sum of all that makes its picture, or 0 */
 	const u8 *sigbase; int keybad; u32 rowsig, regkey, linesig[LINES], seen[LINES];
 	/* ready for vicfast.asm: they are good until a register is different */

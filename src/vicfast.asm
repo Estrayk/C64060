@@ -187,7 +187,7 @@ _c64_write:
 	sub.l	#$d000,d0
 	moveq	#$2e,d1
 	cmp.l	d1,d0
-	bhi.b	wrc
+	bhi.w	wrc
 	moveq	#$20,d1
 	cmp.l	d1,d0
 	bcc.b	wr1			; a colour
@@ -224,7 +224,10 @@ wr1:	move.l	ENDC(a0),d1
 	move.b	d1,(a1)+
 	move.l	d2,VNLOG(a0)
 	move.b	d0,(a1)+
-	move.b	15(sp),(a1)
+	cmp.b	#$20,d0
+	bne.b	wr2
+	st	VLOG20(a0)
+wr2:	move.b	15(sp),(a1)
 wr9:	move.l	(sp)+,d2
 	rts
 wrc3:	move.b	15(sp),d2		; it has to look different, or it would do nothing
@@ -308,11 +311,13 @@ line:	move.l	VRASTER(a5),d7
 	beq.w	cline
 	tst.l	VNLOG(a5)
 	beq.b	ln1
-	tst.b	VBORDER(a5)		; some colours were written
+	tst.l	VSHOW(a5)		; some colours were written
+	beq.w	cline
+	tst.b	VLOG20(a5)		; the one of the border is only easy if it is at the sides
+	beq.b	ln1
+	tst.b	VBORDER(a5)
 	bne.w	cline
 	tst.l	VWIDE(a5)
-	beq.w	cline
-	tst.l	VSHOW(a5)
 	beq.w	cline
 ln1:
 	moveq	#0,d6
@@ -331,7 +336,11 @@ ln1:
 ln2:	tst.b	VBORDER(a5)
 	beq.b	ln3
 	bra.b	ln4
-ln3:	cmp.l	VVCMAX(a5),d5
+ln3:	tst.l	VDISPLAY(a5)
+	bne.b	ln3b
+	tst.l	d6
+	beq.b	ln4
+ln3b:	cmp.l	VVCMAX(a5),d5
 	bgt.w	cline
 ln4:	move.l	d6,VBAD(a5)
 	move.l	d5,VVC(a5)
@@ -451,9 +460,7 @@ dr0c:	move.l	VVLP(a5),a6
 	move.l	VIDLE8(a5),12(a6)
 	move.l	VIDLE320(a5),16(a6)
 	bra.w	dr1b
-dr0b:	tst.b	VDISP(a5)		; only characters, no sprites, nothing written?
-	bne.w	dr0e
-	tst.l	VNLOG(a5)
+dr0b:	tst.l	VNLOG(a5)		; only characters, nothing written?
 	bne.w	dr0e
 	move.l	VLUTMODE(a5),d1
 	beq.w	dr0e
@@ -472,6 +479,8 @@ lu2:	move.l	VFONTBASE(a5),a0
 	lea	VLV(a5),a4
 	move.l	a0,4(a4)
 	move.b	#$ff,(VSOLID,a5,d7.l)
+	tst.b	VDISP(a5)
+	bne.b	lu5
 	move.l	VSHADOW(a5),d0		; straight to the copy of the screen?
 	beq.b	lu5
 	tst.l	VWIDE(a5)
@@ -516,6 +525,53 @@ lu5:	move.l	VLBUF(a5),a0
 	bra.b	lu7
 lu6:	jsr	_v_lutS
 lu7:	addq.l	#4,sp
+	moveq	#0,d0
+	move.b	VDISP(a5),d0
+	beq.b	lu9
+; the foreground, only where there are sprites
+	cmp.l	VSPRSET(a5),d0
+	bne.b	fg1
+	tst.l	VSPROK(a5)
+	bne.b	fg2
+fg1:	jsr	_vic_sprsetup
+fg2:	move.l	VSPRLO(a5),d0
+	move.l	VSPRHI(a5),d1
+	subq.l	#1,d0			; one more, for the scroll
+	moveq	#4,d2
+	cmp.l	d2,d0
+	bge.b	fg3
+	move.l	d2,d0
+fg3:	moveq	#44,d2
+	cmp.l	d2,d1
+	ble.b	fg4
+	move.l	d2,d1
+fg4:	sub.l	d0,d1
+	ble.b	lu9
+	move.l	VFG(a5),a3
+	lea	(a3,d0.l*4),a3
+	lea	(VKBUF-4,a5,d0.l),a2
+	lea	(VCBUF-4,a5,d0.l),a0
+	move.l	4(a4),a1		; font
+	move.l	VVLP(a5),a6
+	move.l	28(a6),a6		; masks
+	moveq	#0,d2
+	moveq	#0,d3
+	move.b	VLR+$16(a5),d4
+	lsr.b	#1,d4			; bit 3: multicolour
+fg5:	move.b	(a0)+,d2
+	move.b	(a2)+,d0
+	moveq	#0,d3
+	and.b	d4,d0
+	move.b	(a1,d2.l*8),d3
+	and.b	#8,d0
+	beq.b	fg6
+	add.l	#256,d3
+fg6:	move.l	(a6,d3.l*8),d0
+	subq.l	#1,d1
+	move.l	d0,(a3)+
+	tst.l	d1
+	bne.b	fg5
+lu9:
 	tst.l	VSHADOW(a5)
 	bne.w	dr1d
 	move.l	VLBUF(a5),a2		; for the tests: somebody wants the sides too
@@ -553,7 +609,10 @@ dr1c:
 	jsr	_v_line
 	addq.l	#4,sp
 	tst.l	VNLOG(a5)
-	bne.w	uselog
+	beq.b	dr1d
+	bsr.w	uselog
+	move.l	VVLP(a5),a6
+	move.l	32(a6),VBORD(a5)
 dr1d:	move.l	VBORD(a5),d2
 	move.l	VLBUF(a5),a2
 	tst.b	VDISP(a5)
@@ -616,26 +675,50 @@ uselog:	move.l	VNLOG(a5),d1
 	moveq	#0,d2
 ul1:	move.w	(a0)+,d0
 	move.b	d0,d2
+	moveq	#0,d0
 	move.b	(a0)+,d0
-	move.b	d0,(a1,d2.l)
 	addq.l	#1,a0
 	cmp.b	#$24,d2
 	bhi.b	ul3
 	cmp.b	#$20,d2
 	beq.b	ul2
-	bcs.b	ul3
-	moveq	#-1,d0
-	move.l	d0,VLUTMODE(a5)
+	bcs.b	ul4
+	moveq	#-1,d3
+	move.l	d3,VLUTMODE(a5)
+	bra.b	ul2
+ul4:	cmp.b	#16,d2
+	bcc.b	ul3
+	btst	#0,d2
+	beq.b	ul3
+	move.l	d2,d3			; the line where a sprite begins
+	moveq	#1,d4
+	lsr.l	#1,d3
+	lsl.l	d3,d4
+	moveq	#0,d3
+	move.b	(a1,d2.l),d3
+	lea	(VYLIN,a5,d3.l),a3
+	move.b	(a3),d3
+	not.b	d4
+	and.b	d4,d3
+	move.b	d3,(a3)
+	not.b	d4
+	lea	(VYLIN,a5,d0.l),a3
+	or.b	d4,(a3)
 	bra.b	ul2
 ul3:	clr.l	VSPROK(a5)
-ul2:	subq.l	#1,d1
+ul2:	move.b	d0,(a1,d2.l)
+	subq.l	#1,d1
 	bne.b	ul1
 	move.l	d1,VNLOG(a5)
 	move.l	d1,VDONE(a5)
-	move.l	VVLP(a5),a6
-	move.l	32(a6),VBORD(a5)
-	bra.w	dr1d
+	clr.b	VLOG20(a5)
+	rts
 border0:
+	tst.l	VNLOG(a5)
+	beq.b	border
+	bsr.w	uselog
+	moveq	#1,d0			; the drawing has not seen them
+	move.l	d0,VDIRTY(a5)
 border:	moveq	#0,d0
 	move.b	VDISP(a5),d0
 	beq.b	bd0

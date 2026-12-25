@@ -35,7 +35,8 @@ _v_sprite:
 	moveq	#0,d5
 	moveq	#0,d2
 	move.b	(a3)+,d2
-	lsl.l	#4,d2
+	beq.w	se1
+sn1:	lsl.l	#4,d2
 	add.l	a4,d2
 	move.l	d2,a5
 	move.l	C1(a6),d0
@@ -73,9 +74,11 @@ _v_sprite:
 	and.l	(a0),d2
 	or.l	d1,d2
 	move.l	d2,(a0)+
+sx1:
 	moveq	#0,d2
 	move.b	(a3)+,d2
-	lsl.l	#4,d2
+	beq.w	se2
+sn2:	lsl.l	#4,d2
 	add.l	a4,d2
 	move.l	d2,a5
 	move.l	C1(a6),d0
@@ -113,9 +116,11 @@ _v_sprite:
 	and.l	(a0),d2
 	or.l	d1,d2
 	move.l	d2,(a0)+
+sx2:
 	moveq	#0,d2
 	move.b	(a3)+,d2
-	lsl.l	#4,d2
+	beq.w	se3
+sn3:	lsl.l	#4,d2
 	add.l	a4,d2
 	move.l	d2,a5
 	move.l	C1(a6),d0
@@ -153,6 +158,7 @@ _v_sprite:
 	and.l	(a0),d2
 	or.l	d1,d2
 	move.l	d2,(a0)+
+sx3:
 	move.l	d5,d2
 	beq.b	sp9
 	move.l	d4,d1
@@ -174,3 +180,24 @@ _v_sprite:
 	move.l	d2,(a0)+
 sp9:	movem.l	(sp)+,d2-d7/a2-a6
 	rts
+se1:	tst.l	d5
+	bne.w	sn1
+	moveq	#0,d4
+	addq.l	#4,a0
+	addq.l	#4,a1
+	addq.l	#4,a2
+	bra.w	sx1
+se2:	tst.l	d5
+	bne.w	sn2
+	moveq	#0,d4
+	addq.l	#4,a0
+	addq.l	#4,a1
+	addq.l	#4,a2
+	bra.w	sx2
+se3:	tst.l	d5
+	bne.w	sn3
+	moveq	#0,d4
+	addq.l	#4,a0
+	addq.l	#4,a1
+	addq.l	#4,a2
+	bra.w	sx3
