@@ -40,7 +40,41 @@ static void tod_tick(struct cia *c)
 	if (!memcmp(t, c->alarm, 4)) c->icr |= 4;
 }
 
+/* A timer with a short period and nobody looking: if it is as it was one period
+ * ago, a lot of periods at once */
+static void periods(struct cia *c, u32 t, int i, struct citimer *was, u32 p)
+{
+	struct citimer *m = &c->t[i], *o = &c->t[1 - i]; u32 k = (t - c->now) / p, n = (c->todnext - c->now - 1) / p; int cas = (c->crb & 0x61) == 0x41;
+	if (m->cnt != was->cnt || m->feed != was->feed || m->load != was->load || m->delay != was->delay || m->run != was->run || m->latch != was->latch) return;
+	if (c->icr1 || !(c->line || !(c->icr & c->mask & 31)) || c->sdrbits || o->load || o->run || o->delay != (i ? c->cra : c->crb)) return;
+	if (n < k) k = n;
+	if (!i && cas) {        /* the other one counts them */
+		if (o->feed || o->cnt < 4) return;
+		if (k > (u32)o->cnt - 3) k = o->cnt - 3;
+		o->cnt -= k;
+	} else if (((i ? c->cra & 0x21 : c->crb & 0x61)) == 1) {
+		if (o->feed != 15 || o->cnt < 2 * p) return;
+		if (k > o->cnt / p - 1) k = o->cnt / p - 1;
+		o->cnt -= k * p;
+	} else if (o->feed) return;
+	c->now += k * p; if (k & 1) m->pb ^= 1;
+}
+
+static void sync(struct cia *c, u32 t);
 void cia_sync(struct cia *c, u32 t)
+{
+	int i;
+	for (i = 0; i < 2; i++) {
+		u32 p = c->t[i].latch + 1;
+		if ((i ? c->crb & 0x69 : c->cra & 0x29) == 1 && p < 600 && (s32)(t - c->now) > (s32)(6 * p + 40)) {
+			struct citimer was;
+			sync(c, c->now + p + 12); was = c->t[i]; sync(c, c->now + p);
+			while ((s32)(t - c->now) > (s32)(4 * p + 8)) { u32 b = c->now; periods(c, t, i, &was, p); if (c->now == b || (s32)(t - c->now) <= (s32)(4 * p + 40)) break; sync(c, c->now + p + 12); was = c->t[i]; sync(c, c->now + p); }
+		}
+	}
+	sync(c, t);
+}
+static void sync(struct cia *c, u32 t)
 {
 	while ((s32)(t - c->now) > 0) {
 		int ua, ub, irq = c->icr1;
