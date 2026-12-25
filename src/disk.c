@@ -214,6 +214,8 @@ static void quick(void)
 static int iocode(void)
 {
 	struct cpu6502 *u = &C.cpu; u8 *p = C.ram + 131072; int pc = u->pc, op = c64_rd(pc), n, i;
+	if (op == 0x60) {       /* Impossible Mission calls to a RTS there, all the time */
+		int s = u->s & 255; u->pc = (C.ram[0x100 + ((s + 1) & 255)] | C.ram[0x100 + ((s + 2) & 255)] << 8) + 1; u->s = 0x100 | ((s + 2) & 255); u->halt = 0; C.clk += 6; return 1; }
 	n = (op & 15) >= 12 ? 3 : (op & 15) == 8 || (op & 15) == 10 ? 1 : (op & 31) == 25 || (op & 31) == 27 || op == 0x20 ? 3 : !(op & 0x9f) ? 1 : 2;
 	if ((op & 0x1f) == 0x12 || op == 2 || op == 0x22 || op == 0x42 || op == 0x62) return 0;
 	p[pc] = op; for (i = 1; i < n; i++) p[pc + i] = c64_rd(pc + i);

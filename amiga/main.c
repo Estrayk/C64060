@@ -228,7 +228,7 @@ static void disk_out(void)
 	}
 	FreeVec(disk); disk = 0;
 }
-static int isdisk(const char *n) { int l = strlen(n); return l > 4 && n[l - 4] == '.' && (n[l - 3] | 32) == 'd' && ((n[l - 2] == '6' && n[l - 1] == '4') || (n[l - 2] == '8' && n[l - 1] == '1') || (n[l - 2] == '7' && n[l - 1] == '1')); }
+static int isdisk(LONG z) { return z >= 174848; }      /* no program is so big; the name may have lost its end */
 static int disk_in(const char *path, UBYTE *d, LONG z)
 {
 	LONG z2; UBYTE *e;
@@ -257,7 +257,7 @@ static int run(const char *path, int want, ULONG limit)
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
 	C.v.show = 0; quit = paused = fast = 0; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
 	disk_out(); cart_free(); msgtime = newdisk = 0;
-	if (isdisk(path)) {
+	if (isdisk(z) && memcmp(prg, "C64 CART", 8)) {
 		if (!disk_in(path, prg, z)) { fail("This is not a disk image that I know."); return 20; }
 		c64_reset(); for (i = 0; i < 130; i++) frame();
 		disk_start();
