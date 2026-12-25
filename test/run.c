@@ -15,6 +15,7 @@ static int start(const char *n)
 {
 	int z, a; u8 *p = load(n, &z); if (!p) return 0;
 	if (!memcmp(p, "C64 CART", 8)) { int e = cart_load(p, z); if (e) { printf("cartridge: error %d\n", e); return 0; } c64_reset(); return 1; }
+	if (z == 174848 || z == 819200 || z == 196608 || z == 175531) { cart_free(); if (disk_mount(p, z)) return 0; disk_start(); return 1; }
 	a = p[0] | p[1] << 8; z -= 2; if (a + z > 65536) z = 65536 - a; memcpy(C.ram + a, p + 2, z);
 	a += z; C.ram[0x2d] = C.ram[0x2f] = C.ram[0x31] = C.ram[0xae] = a; C.ram[0x2e] = C.ram[0x30] = C.ram[0x32] = C.ram[0xaf] = a >> 8;
 	memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4; return 1;
@@ -57,11 +58,16 @@ int main(int c, char **v)
 					if (getenv("SPRDBG") && s == 80) { int q; for (q = 0; q < 47; q++) fprintf(stderr, "%02x ", C.v.r[q]); fprintf(stderr, "disp %02x dma %02x\n", C.v.disp, C.v.dma); { int m = (~(C.c2.pra | ~C.c2.ddra) & 3) << 14, sc = m | (C.v.r[0x18] & 0xf0) << 6; for (q = 0; q < 8; q++) { int a = m | C.ram[sc + 0x3f8 + q] << 6, w; fprintf(stderr, "%d ptr %04x:", q, a); for (w = 0; w < 63; w++) fprintf(stderr, "%02x", C.ram[a + w]); fprintf(stderr, "\n"); } } }
 					if (s % 40 == 0) { FILE *f; sprintf(b, "%s/%02d_%d.pgm", v[3], id, s / 40); f = fopen(b, "wb"); fprintf(f, "P5 504 312 255\n"); fwrite(pic, 1, 504 * 312, f); fclose(f); C.v.show = 0; }
 				}
-				j = C.cpu.halt; printf("%02d %s halt %d pc %04x clk %u slow %u of %u\n", id, strrchr(n, '/') + 1, j, C.cpu.pc, C.clk, C.v.slow, C.v.frames * 312); fflush(stdout); _exit(0); }
+				j = C.cpu.halt; if (C.disk.img) printf("[needs %d] ", C.disk.needs); printf("%02d %s halt %d pc %04x clk %u slow %u of %u\n", id, strrchr(n, '/') + 1, j, C.cpu.pc, C.clk, C.v.slow, C.v.frames * 312); fflush(stdout); _exit(0); }
 			wait(&st); if (!WIFEXITED(st) || WEXITSTATUS(st)) printf("%02d CRASH %s\n", id, n);
 		}
 		return 0;
 	}
+	if (c > 4 && !strcmp(v[2], "type")) {    /* type disk text: keys for the BASIC, / is RETURN */
+		int z; u8 *p = load(v[3], &z); const char *t = v[4]; u32 e; if (disk_mount(p, z)) return 1; C.testing = 0;
+		while (*t) { while (C.ram[198]) c64_line(); for (z = 0; z < 10 && *t; z++, t++) C.ram[631 + z] = *t == '/' ? 13 : *t; C.ram[198] = z; }
+		e = C.clk + 12000000; while ((s32)(e - C.clk) > 0) c64_line(); text(); printf("dirty %d needs %d\n", C.disk.dirty, C.disk.needs);
+		if (c > 5) { FILE *f = fopen(v[5], "wb"); fwrite(p, 1, z = C.disk.size, f); fclose(f); } return 0; }
 	if (c > 2) {
 		u32 e; if (c > 4 && !start(v[4])) return 1; e = C.clk + atoi(v[2]); while ((s32)(e - C.clk) > 0 && C.exitcode < 0) c64_line();
 		text(); printf("exit %d, pc %04x, clk %u, raster %d\n", C.exitcode, C.cpu.pc, C.clk, C.v.raster);

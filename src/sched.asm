@@ -1,6 +1,6 @@
 ; sched.asm - time and the bus: who runs, and for how long. c64.c has the same in C (CSCHED)
 	xdef	_c64_line
-	xref	_vic_halt,_C,_vic_sync,_c64_lines
+	xref	_vic_halt,_C,_vic_sync,_c64_lines,_c64_trap
 	include	"offs.i"
 LCYC	equ	63
 LINES	equ	312
@@ -82,8 +82,13 @@ done:	move.l	d6,-(sp)
 	addq.l	#4,sp
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
-halted:	add.l	d3,d6
-	bra.b	next
+halted:	jsr	_c64_trap		; the disk drive?
+	tst.l	d0
+	beq.b	hl1
+	move.l	CLK(a5),d6
+	bra.w	next2
+hl1:	add.l	d3,d6
+	bra.w	next
 taken:	move.l	4(a4),-(sp)		; between two opcodes
 	move.l	d6,-(sp)
 	jsr	_vic_halt

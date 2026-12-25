@@ -52,9 +52,9 @@ void bank(void)
 	int p = (C.port | ~C.ddr) & 7, i; struct cpu6502 *u = &C.cpu;
 	for (i = 0; i < 8; i++) u->rdmap[i] = u->pcmap[i] = 0;
 	if ((p & 3) == 3) for (i = 2; i < 4; i++) u->rdmap[i] = u->pcmap[i] = 65536;
-	if (p & 2) for (i = 6; i < 8; i++) u->rdmap[i] = u->pcmap[i] = 65536;
+	if (p & 2) for (i = 6; i < 8; i++) { u->rdmap[i] = 65536; u->pcmap[i] = C.disk.img ? 131072 : 65536; }       /* with a disk, the one with traps */
 	u->io = 0;
-	if (p & 3) { if (p & 4) { u->rdmap[5] = 1; u->io = 1; } else u->rdmap[5] = u->pcmap[5] = 65536; }
+	if (p & 3) { if (p & 4) { u->rdmap[5] = 1; u->pcmap[5] = 131072; u->io = 1; } else u->rdmap[5] = u->pcmap[5] = 65536; }
 	if (C.cart.type >= 0) { void (*o)(struct cpu6502 *) = C.core; cart_map(p); if (o != C.core) c64_resched(); }
 	/* bits 3, 6 and 7 have nothing on the outside and keep their charge */
 	C.float_ = (C.float_ & ~C.ddr) | (C.port & C.ddr);
@@ -200,7 +200,7 @@ void c64_line(void)
 		if (!C.evok || (s32)(C.ev - C.clk) <= 0) { vic_sync(C.clk); C.evok = 1; C.ev = c64_lines(); }
 		n = C.ev;
 		if ((s32)(n - t) > 0) n = t;
-		if (C.cpu.halt) { C.clk = n; continue; }
+		if (C.cpu.halt) { if (!c64_trap()) C.clk = n; continue; }
 		d = C.bs - C.clk;
 		if (d <= 0) { vic_halt(C.clk, C.be); stolen(C.clk, C.be); C.clk = C.be; continue; }    /* between two opcodes */
 		if (d <= 7) { step(); continue; }
@@ -221,10 +221,10 @@ void c64_reset(void)
 int c64_init(const u8 *bas, const u8 *ker, const u8 *chr)
 {
 	int i; memset(&C, 0, sizeof C); tables();
-	if (!(C.base = malloc(131072 + 512))) return 0;
+	if (!(C.base = malloc(196608 + 512))) return 0;
 	C.ram = (u8 *)(((unsigned long)C.base + 255) & ~255UL); C.bas = bas; C.ker = ker; C.chr = chr;
 	for (i = 0; i < 65536; i++) C.ram[i] = (i >> 7 & 1) ? 0xff : 0;
-	memset(C.ram + 65536, 0, 65536); memcpy(C.ram + 65536 + 0xa000, bas, 8192); memcpy(C.ram + 65536 + 0xd000, chr, 4096); memcpy(C.ram + 65536 + 0xe000, ker, 8192);
+	memset(C.ram + 65536, 0, 131072); memset(C.ram + 131072 + 0xd000, 2, 4096); memcpy(C.ram + 65536 + 0xa000, bas, 8192); memcpy(C.ram + 65536 + 0xd000, chr, 4096); memcpy(C.ram + 65536 + 0xe000, ker, 8192);
 	C.cart.type = -1; C.cpu.mem = C.ram; C.cpu.read = c64_read; C.cpu.write = c64_write; C.rnd = 1;
 	c64_reset(); return 1;
 }

@@ -2,7 +2,7 @@
  *
  * Screen: AGA planar, or any graphics card through P96. Joystick by
  * lowlevel.library. No MMU, no FPU, no hardware taken from the system. No
- * sound and no disk yet. */
+ * sound yet, and the disks (.d64, .d81) only through the KERNAL. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +28,7 @@
 #include "../src/c64.h"
 
 #define NAME "C64060"
-#define VERSION "0.4"
+#define VERSION "0.5"
 static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (25.12.2026)";
 void v_c2pm(const u32 *, u32 *, u32 *, u32 *, u32 *, u32);
 int v_diff(const u32 *, u32 *);
@@ -125,8 +125,24 @@ static void overlay(void)
 	for (r = 0; r < 8; r++, s += 40, d += 4) if (s[0] != d[0] || s[1] != d[1] || s[2] != d[2] || s[3] != d[3]) { s[0] = d[0]; s[1] = d[1]; s[2] = d[2]; s[3] = d[3]; dirty[2 + r] |= 1; }
 }
 
+/* a message on the picture, for some seconds, with the letters of the C64 */
+static u32 letters[8][40]; static int msglen, msgtime;
+#define REDRAW { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); }
+static void message(const char *t)
+{
+	int i, r, k; for (msglen = 0; t[msglen] && msglen < 35; msglen++);
+	for (i = 0; i < msglen; i++) for (r = 0; r < 8; r++) { int c = (unsigned char)t[i], g; u32 l = 0; c = c >= 'a' && c <= 'z' ? c - 96 : c >= 'A' && c <= 'Z' ? c - 64 : c & 63; g = C.chr[c * 8 + r]; for (k = 0; k < 8; k++) l = l << 4 | (g >> (7 - k) & 1); letters[r][i] = l; }
+	msgtime = 250;
+}
+static void show_message(void)
+{
+	int r, i;
+	for (r = 0; r < 8; r++) for (i = 0; i < msglen; i++) if (shadow[2 + r][i] != letters[r][i]) { shadow[2 + r][i] = letters[r][i]; dirty[2 + r] |= 512 >> (i >> 2); }
+	if (!--msgtime) REDRAW
+}
+
 /* ---- keyboard and joystick ----------------------------------------------------- */
-static int quit, paused, fast, port = 2, showcpu; static UBYTE down[128], held[128];
+static int newdisk, quit, paused, fast, port = 2, showcpu; static UBYTE down[128], held[128];
 /* Amiga key, C64 key: column * 8 + row; 64 + n: with shift */
 static const UBYTE keymap[][2] = {
 	{0x01,56},{0x02,59},{0x03,8},{0x04,11},{0x05,16},{0x06,19},{0x07,24},{0x08,27},{0x09,32},{0x0a,35},{0x0b,43},{0x0c,53},{0x00,57},{0x0d,48},
@@ -147,7 +163,8 @@ static void input(void)
 			if (d && k == 0x59) quit = 1;
 			if (d && k == 0x58) port = 3 - port;
 			if (d && k == 0x5b) fast = !fast;
-			if (d && k == 0x5a) { showcpu = !showcpu; metered = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } }
+			if (d && k == 0x5d) newdisk = 1;
+			if (d && k == 0x5a) { showcpu = !showcpu; metered = 0; REDRAW }
 		} else if (cl == IDCMP_INACTIVEWINDOW) { paused = 1; memset(down, 0, 128); }
 		else { paused = 0; memset(dirty, 255, sizeof dirty); }
 	}
@@ -196,18 +213,55 @@ static void flash_save(const char *path)
 	for (i = 0; i < 256; i++) if (C.cart.dirty[i >> 7][i & 127]) { UBYTE h[2]; h[0] = i >> 7; h[1] = i & 127; Write(f, h, 2); Write(f, cart_data(h[0], h[1]), 8192); }
 	Close(f);
 }
+/* The disks of the user are only read: if a game writes, the whole disk goes to
+ * Saves with the same name, and from then on it is the one that is used */
+static UBYTE *disk; static char diskname[120];
+static void disk_out(void)
+{
+	BPTR f; LONG z = C.disk.size, bad = 1; int w;
+	if (!disk) return;
+	disk_eject_files(); w = C.disk.dirty; disk_eject();
+	if (w) {
+		if ((f = Lock((STRPTR)"PROGDIR:Saves", SHARED_LOCK)) || (f = CreateDir((STRPTR)"PROGDIR:Saves"))) UnLock(f);
+		if ((f = Open((STRPTR)diskname, MODE_NEWFILE))) { bad = Write(f, disk, z) != z; Close(f); if (bad) DeleteFile((STRPTR)diskname); }
+		if (bad) fail("Can't write in the Saves drawer.");
+	}
+	FreeVec(disk); disk = 0;
+}
+static int isdisk(const char *n) { int l = strlen(n); return l > 4 && n[l - 4] == '.' && (n[l - 3] | 32) == 'd' && ((n[l - 2] == '6' && n[l - 1] == '4') || (n[l - 2] == '8' && n[l - 1] == '1') || (n[l - 2] == '7' && n[l - 1] == '1')); }
+static int disk_in(const char *path, UBYTE *d, LONG z)
+{
+	LONG z2; UBYTE *e;
+	disk_out(); strcpy(diskname, "PROGDIR:Saves/"); strncat(diskname, (char *)FilePart((STRPTR)path), 100);
+	if ((e = load(diskname, &z2))) { if (z2 == z) { FreeVec(d); d = e; } else FreeVec(e); }
+	if (disk_mount(d, z)) { FreeVec(d); return 0; }
+	disk = d; return 1;
+}
+static int ask(char *, int, int);
+static void change_disk(void)
+{
+	static char p[512]; UBYTE *d; LONG z;
+	newdisk = 0; ClearPointer(win);
+	if (ask(p, sizeof p, 1)) { if (!(d = load(p, &z))) message("CAN'T READ THAT FILE"); else message(disk_in(p, d, z) ? "DISK INSERTED" : "NOT A DISK IMAGE"); }
+	if (blank) SetPointer(win, (UWORD *)blank, 1, 16, 0, 0);
+	ActivateWindow(win); memset(down, 0, 128); memset(held, 0, 128); memset(dirty, 255, sizeof dirty);
+}
 static void frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line(); }
 
 static int run(const char *path, int want, ULONG limit)
 {
 	static UBYTE *rom[3]; static const char *names[] = { "PROGDIR:basic.901226-01.bin", "PROGDIR:kernal.901227-03.bin", "PROGDIR:characters.901225-01.bin" };
-	UBYTE *prg; LONG z, a; int i, skip = 0; ULONG n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0, mb = 0, mn = 0, sb[16], sn[16];
+	UBYTE *prg; LONG z, a; int i, skip = 0; int warned = 0; ULONG n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0, mb = 0, mn = 0, sb[16], sn[16];
 	for (i = 0; i < 3; i++) if (!rom[i] && !(rom[i] = load(names[i], &z))) { char b[200]; sprintf(b, "I need this file next to the program:\n%s", names[i] + 8); fail(b); return 20; }
 	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
 	C.v.show = 0; quit = paused = fast = 0; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
-	cart_free();
-	if (z > 80 && !memcmp(prg, "C64 CART", 8)) {
+	disk_out(); cart_free(); msgtime = newdisk = 0;
+	if (isdisk(path)) {
+		if (!disk_in(path, prg, z)) { fail("This is not a disk image that I know."); return 20; }
+		c64_reset(); for (i = 0; i < 130; i++) frame();
+		disk_start();
+	} else if (z > 80 && !memcmp(prg, "C64 CART", 8)) {
 		i = cart_load(prg, z); FreeVec(prg);
 		if (i) { cart_free(); fail(i == 2 ? "This kind of cartridge is not supported yet." : i == 3 ? "No memory for this cartridge." : "This cartridge file is damaged."); return 20; }
 		flash_load(path); c64_reset();
@@ -218,20 +272,22 @@ static int run(const char *path, int want, ULONG limit)
 		C.ram[0x2d] = C.ram[0x2f] = C.ram[0x31] = C.ram[0xae] = a; C.ram[0x2e] = C.ram[0x30] = C.ram[0x32] = C.ram[0xaf] = a >> 8;
 		memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4;
 	}
-	if (!open_display(want)) { close_display(); fail("Can't open the screen."); return 20; }
+	if (!open_display(want)) { close_display(); disk_out(); fail("Can't open the screen."); return 20; }
 	memset(sb, 0, sizeof sb); memset(sn, 0, sizeof sn); C.v.shadow = shadow[0]; C.v.changed = dirty; C.v.top = top; C.v.height = height;
 	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
 	C.v.slow = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } t0 = due = tick();
 	while (!quit) {
 		ULONG x;
 		input();
+		if (newdisk) { change_disk(); due = tick(); }
+		if (C.disk.needs && !warned) { warned = 1; message("THIS GAME NEEDS A REAL 1541"); }
 		if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) break;
 		if (paused && !limit) { WaitPort(win->UserPort); due = tick(); continue; }
 		if (limit) { int q = n % 100; if (n > 200 && q < 8) C.joy2 &= ~16; if (n > 200 && q > 50 && q < 58) C.joy1 &= ~16; if (q > 30 && q < 36) C.keys[7] |= 16; }     /* a test: press things */
 		x = tick();
 		C.v.show = skip ? 0 : show_line;
 		frame();
-		if (!skip) { if (metered) overlay(); show_frame(); }
+		if (!skip) { if (metered) overlay(); if (msgtime) show_message(); show_frame(); }
 		x = tick() - x; busy += x; mb += x;
 		if (++mn == 25) { if (showcpu) meter(mb / (step / 4)); mb = mn = 0; }
 		if (limit && C.ram[0x2f1] == 'B' && C.ram[0x2f2] == 'E' && C.ram[0x2f3] == 'N') { sb[C.ram[0x2f0] & 15] += x; sn[C.ram[0x2f0] & 15]++; }
@@ -247,19 +303,19 @@ static int run(const char *path, int want, ULONG limit)
 		if (limit && n >= limit) break;
 	}
 	t = tick() - t0;
-	close_display(); flash_save(path);
+	close_display(); flash_save(path); disk_out();
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10); }
 	return 0;
 }
 
-static int ask(char *path, int size)
+static int ask(char *path, int size, int disks)
 {
 	static struct FileRequester *fr; int r = 0;
 	if (!AslBase && !(AslBase = OpenLibrary((STRPTR)"asl.library", 37))) return 0;
-	if (!fr) fr = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)NAME " " VERSION " by Estrayk", ASLFR_InitialDrawer, (ULONG)"PROGDIR:", ASLFR_DoPatterns, TRUE, ASLFR_InitialPattern, (ULONG)"#?.(prg|crt)", ASLFR_InitialHeight, 220, TAG_DONE);
-	if (fr && AslRequestTags(fr, TAG_DONE) && fr->fr_File[0]) { strncpy(path, (char *)fr->fr_Drawer, size - 1); AddPart((STRPTR)path, fr->fr_File, size); r = 1; }
-	if (!r && fr) { FreeAslRequest(fr); fr = 0; }
+	if (!fr) fr = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)NAME " " VERSION " by Estrayk", ASLFR_InitialDrawer, (ULONG)"PROGDIR:", ASLFR_DoPatterns, TRUE, ASLFR_InitialPattern, (ULONG)"#?.(prg|crt|d64|d71|d81)", ASLFR_InitialHeight, 220, TAG_DONE);
+	if (fr && AslRequestTags(fr, ASLFR_Window, (ULONG)(disks ? win : 0), ASLFR_InitialPattern, (ULONG)(disks ? "#?.(d64|d71|d81)" : "#?.(prg|crt|d64|d71|d81)"), TAG_DONE) && fr->fr_File[0]) { strncpy(path, (char *)fr->fr_Drawer, size - 1); AddPart((STRPTR)path, fr->fr_File, size); r = 1; }
+	if (!r && fr && !disks) { FreeAslRequest(fr); fr = 0; }
 	return r;
 }
 
@@ -271,7 +327,7 @@ int main(int argc, char **argv)
 	TimerBase = treq.tr_node.io_Device; LowLevelBase = OpenLibrary((STRPTR)"lowlevel.library", 40);
 	want = arg[A_AGA] ? 1 : arg[A_RTG] ? 2 : 0; if (arg[A_JOY1]) port = 1; showcpu = arg[A_CPU] != 0;
 	if (arg[A_FILE]) rc = run((char *)arg[A_FILE], want, arg[A_FRAMES] ? *(LONG *)arg[A_FRAMES] : 0);
-	else while (ask(path, sizeof path)) run(path, want, 0);
+	else while (ask(path, sizeof path, 0)) run(path, want, 0);
 	if (AslBase) CloseLibrary(AslBase);
 	if (LowLevelBase) CloseLibrary(LowLevelBase);
 	if (rd) FreeArgs(rd);

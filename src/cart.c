@@ -65,7 +65,7 @@ void cart_map(int p)
 		for (i = 2; i < 5; i++) u->rdmap[i] = u->pcmap[i] = 0;
 		u->rdmap[0] = u->rdmap[1] = u->pcmap[0] = u->pcmap[1] = u->rdmap[6] = u->rdmap[7] = u->pcmap[6] = u->pcmap[7] = m;
 		if (K.type == EASY) for (i = 0; i < 2; i++) if (K.fid[i]) u->rdmap[i ? 6 : 0] = u->rdmap[i ? 7 : 1] = 1;
-		u->rdmap[5] = 1; u->pcmap[5] = 0; u->io = 1; C.core = cpuf_run;
+		u->rdmap[5] = 1; u->pcmap[5] = 131072; u->io = 1; C.core = cpuf_run;
 	} else if (!K.exrom) {
 		if ((p & 3) == 3) { u->rdmap[0] = u->rdmap[1] = u->pcmap[0] = u->pcmap[1] = m; C.core = cpuc_run; }
 		if (!K.game && p & 2) u->rdmap[2] = u->rdmap[3] = u->pcmap[2] = u->pcmap[3] = m;
