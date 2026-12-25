@@ -1,0 +1,124 @@
+/* cia.c - MOS 6526, one cycle after another (reference) */
+#include <string.h>
+#include "c64.h"
+void cia_reset(struct cia *c) { u32 n = c->now; u8 o = c->old; memset(c, 0, sizeof *c); c->now = n; c->old = o; c->t[0].latch = c->t[1].latch = 0xffff; c->t[0].cnt = c->t[1].cnt = 0xffff; c->tod[3] = 1; c->line_t = NEVER; c->todnext = n - n % 19656 + 19656; }
+
+static void setline(struct cia *c, u32 t) { if (!c->line) { C.evok = 0; c->nxtok = 0; c->line = 1; c->line_t = t + 1; if (c == &C.c2 && !C.restore) { C.nmi = 1; C.nmi_t = t + 1; } } }
+
+/* As in Wolfgang Lorenz's model of the chip: the count enable and the load go
+ * through a chain of delays. feed: bits 0-3 count, load: bits 0-1. run: it ended
+ * in the last cycle */
+static int timer_tick(struct citimer *m, int count, u8 *cr)
+{
+	int under = 0;
+	if (m->feed & 8) m->cnt--;
+	if (!m->cnt && (m->feed & 4)) {
+		under = 1; m->load |= 2;
+		if ((*cr | m->delay) & 8) { *cr &= ~1; m->feed &= ~7; count = 0; }
+	}
+	if (m->load & 2) { m->cnt = m->latch; m->feed &= ~4; }
+	m->feed = (m->feed << 1 & 14) | count;
+	m->load = m->load << 1 & 2;
+	m->run = under;
+	m->delay = *cr;
+	return under;
+}
+
+static void tod_tick(struct cia *c)
+{
+	u8 *t = c->tod;
+	if (c->todstop) return;
+	if (++c->todtick < (c->cra & 0x80 ? 5 : 6)) return;
+	c->todtick = 0;
+	t[0] = (t[0] + 1) & 15;
+	if (t[0] == 10) { t[0] = 0;
+		t[1] = (t[1] & 15) == 9 ? (t[1] & 0x70) + 16 : (t[1] & 0x70) | ((t[1] + 1) & 15);
+		if (t[1] == 0x60) { t[1] = 0;
+			t[2] = (t[2] & 15) == 9 ? (t[2] & 0x70) + 16 : (t[2] & 0x70) | ((t[2] + 1) & 15);
+			if (t[2] == 0x60) { u8 pm = t[3] & 0x80, h = t[3] & 0x1f; t[2] = 0;
+				if (h == 0x11) pm ^= 0x80; h = h == 0x12 ? 1 : h == 9 ? 0x10 : (h & 0x10) | ((h + 1) & 15); t[3] = pm | h; } } }
+	if (!memcmp(t, c->alarm, 4)) c->icr |= 4;
+}
+
+void cia_sync(struct cia *c, u32 t)
+{
+	while ((s32)(t - c->now) > 0) {
+		int ua, ub, irq = c->icr1;
+		/* nothing but counting until just before the next underflow: all at once */
+		{ struct citimer *a = &c->t[0], *b = &c->t[1]; int ra = (c->cra & 0x21) == 1, rb = (c->crb & 0x61) == 1; u32 n = t - c->now;
+		  if (n > 2 && !a->load && !b->load && a->feed == (ra ? 15 : 0) && b->feed == (rb ? 15 : 0) && !c->icr1 && (c->line || !(c->icr & c->mask & 31))) {
+			u32 m = c->todnext - c->now - 1;
+			if (n > m) n = m;
+			if (ra && n >= a->cnt) n = a->cnt ? a->cnt - 1 : 0;
+			if (rb && n >= b->cnt) n = b->cnt ? b->cnt - 1 : 0;
+			if (n > 0) { if (ra) a->cnt -= n; if (rb) b->cnt -= n; c->now += n; a->run = b->run = 0; a->delay = c->cra; b->delay = c->crb; continue; }
+		  } }
+		c->icr1 = 0;
+		ua = timer_tick(&c->t[0], (c->cra & 0x21) == 1, &c->cra);
+		if (ua) {
+			c->t[0].pb ^= 1; c->icr |= 1;
+			if ((c->crb & 0x41) == 0x41) c->t[1].feed |= 2;
+			if ((c->cra & 0x40) && c->sdrbits && !--c->sdrbits) c->icr |= 8;
+		}
+		ub = timer_tick(&c->t[1], (c->crb & 0x61) == 1, &c->crb);
+		if (ub) { c->t[1].pb ^= 1; c->icr |= 2; }
+		if (irq) setline(c, c->now);
+		if ((c->icr & c->mask & 31) && !c->line) c->icr1 = 1;
+		c->now++;
+		if (c->now == c->todnext) { c->todnext += 19656; tod_tick(c); }
+	}
+}
+
+/* A bound for the next time when the line may change by itself */
+u32 cia_next(struct cia *c)
+{
+	u32 n = NEVER; int i;
+	if (c->line) return c->now + NEVER;
+	if (c->icr & c->mask) return c->now + 1;
+	for (i = 0; i < 2; i++) if ((c->mask & (1 << i)) && ((i ? c->crb : c->cra) & 1)) {
+		int cas = i && (c->crb & 0x40); u32 d = cas ? (c->t[1].cnt > 1 ? 60 : c->t[0].cnt) : c->t[i].cnt;
+		if (c->t[i].load && c->t[i].latch < d) d = c->t[i].latch;
+		if (d < n) n = d;
+	}
+	if (c->mask & 12) { if (n > 60) n = 60; }
+	return c->now + (n ? n : 1);
+}
+
+int cia_read(struct cia *c, int r, u32 t)
+{
+	int v;
+	cia_sync(c, t);
+	switch (r & 15) {
+	case 4: return c->t[0].cnt & 255; case 5: return c->t[0].cnt >> 8;
+	case 6: return c->t[1].cnt & 255; case 7: return c->t[1].cnt >> 8;
+	case 8: v = (c->todlatch ? c->todl : c->tod)[0]; c->todlatch = 0; return v;
+	case 9: return (c->todlatch ? c->todl : c->tod)[1]; case 10: return (c->todlatch ? c->todl : c->tod)[2];
+	case 11: if (!c->todlatch) { memcpy(c->todl, c->tod, 4); c->todlatch = 1; } return c->todl[3];
+	case 12: return c->sdr;
+	case 13: v = c->icr | (c->line ? 0x80 : 0); if (!(v | c->icr1)) return 0; c->icr = 0; c->line = 0; c->line_t = NEVER; c->icr1 = 0; c->nxtok = 0; c64_irqsched(); return v;
+	case 14: return c->cra & ~0x10; case 15: return c->crb & ~0x10;
+	}
+	return 0xff;
+}
+
+void cia_write(struct cia *c, int r, int v, u32 t)
+{
+	cia_sync(c, t);
+	switch (r & 15) {
+	case 0: c->pra = v; break; case 1: c->prb = v; break; case 2: c->ddra = v; break; case 3: c->ddrb = v; break;
+	case 4: case 6: c->t[(r >> 1) & 1].latch = (c->t[(r >> 1) & 1].latch & 0xff00) | v; if (c->t[(r >> 1) & 1].load & 2) c->t[(r >> 1) & 1].cnt = c->t[(r >> 1) & 1].latch; break;
+	case 5: case 7: { struct citimer *m = &c->t[(r >> 1) & 1]; m->latch = (m->latch & 255) | v << 8; if (!((r == 7 ? c->crb : c->cra) & 1)) m->load |= 1; else if (m->load & 2) m->cnt = m->latch; break; }
+	case 8: case 9: case 10: case 11: { u8 *p = c->crb & 0x80 ? c->alarm : c->tod; static const u8 mk[4] = { 15, 127, 127, 0x9f };
+		v &= mk[r & 3]; if ((r & 3) == 3 && !(c->crb & 0x80) && (v & 31) == 0x12) v ^= 0x80;
+		p[r & 3] = v; if (!(c->crb & 0x80)) { if ((r & 3) == 3) c->todstop = 1; if (!(r & 3)) { c->todstop = 0; c->todtick = 0; } }
+		if (!memcmp(c->tod, c->alarm, 4)) c->icr |= 4; break; }
+	case 12: c->sdr = v; if (c->cra & 0x40) c->sdrbits = c->sdrbits > 0 ? c->sdrbits + 16 : 16; break;
+	case 13: if (v & 0x80) c->mask |= v & 31; else c->mask &= ~v; break;
+	case 14: case 15: { struct citimer *m = &c->t[r & 1]; u8 *cr = r & 1 ? &c->crb : &c->cra;
+		if ((v & 1) && !(*cr & 1)) m->pb = 1;
+		*cr = v; if (v & 0x10) m->load |= 1;
+		if ((v & (r & 1 ? 0x61 : 0x21)) == 1) m->feed |= 3; else m->feed &= ~3;
+		break; }
+	}
+	r &= 15; if (r >= 4 && (c->mask || (r & 15) == 13)) { c->nxtok = 0; c64_irqsched(); }       /* the ports change nothing */
+}

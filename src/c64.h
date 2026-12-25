@@ -1,0 +1,59 @@
+/* c64.h - the Commodore 64 (PAL). Reference version in C: right first, fast later */
+#ifndef C64_H
+#define C64_H
+#include "cpu6502_060.h"
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef signed int s32;
+#define LCYC 63
+#define LINES 312
+#define NEVER 0x3fffffff
+
+struct cia {
+	u8 pra, prb, ddra, ddrb, icr, mask, cra, crb, sdr, line, old; /* line: the interrupt output */
+	struct citimer { u16 latch, cnt; u8 delay, feed, load; u8 run, pb; } t[2];
+	u32 now;                /* everything is done up to this cycle */
+	u32 line_t;             /* when the line went active */
+	u8 icr1;                /* ICR as the interrupt logic sees it, one cycle later */
+	u8 tod[4], alarm[4], todl[4]; u8 todlatch, todstop; int todtick;
+	u8 sdrsh; int sdrbits, cnt1; u32 todnext;
+	u32 nxt; int nxtok;     /* cia_next(), if it is still good */
+};
+struct vic {
+	u8 r[64];               /* as the program sees them */
+	u32 t, t0;              /* done up to this cycle; start of the line */
+	int raster, cyc;        /* cyc 1-63 is the next to do */
+	int vc, vcbase, rc, vmli, display, den, bad, idle, latch, dirty, exact, zero;
+	u8 lr[64]; int lbank, bank;     /* the same, as the line that is drawn sees them */
+	struct { u8 cyc, reg, val, pad; } log[64]; int nlog, done;
+	u8 cbuf[40], kbuf[40]; u8 irq, vborder, mborder, dma, disp, disp57, expf, coll_ss, coll_sb;
+	u8 mc[8], mcbase[8], sdat[8][3]; int rasterhit; u32 irq_t;
+	int bafrom;
+	u8 bpx[384]; u8 ysel[256], ylin[256]; u8 solid[LINES], ends;  /* ends: sprites in their last line */   /* the sprites that start on each line: for the program, for the line that is drawn */
+	void (*show)(int y, const u32 *cells);  /* 48 cells of 8 pixels, packed; the window is cells 4-43 */
+	u32 frames, slow;
+};
+struct c64 {
+	struct cpu6502 cpu;
+	u8 *ram, *base; const u8 *bas, *ker, *chr; u8 colram[1024];
+	u32 clk, end;           /* clk: between slices; end: of the slice */
+	struct { u32 s, e; } st[4]; int nst;    /* the last times that it took it */
+	u32 bs, be;             /* the next time that the VIC takes the bus */
+	int blok, evok; u32 ev; /* the list of steals is good; so is the next interrupt event */
+	int single;             /* tests: no more than one line each time */
+	struct { u32 s, e; } bl[12]; int nbl;   /* when the VIC has the bus on this line */
+	int st_mask, st_left;   /* the opcode in progress: which of its cycles write, bit 0 = the last one */
+	u8 wmask[256][2], sprbus[256][8];       /* tables: these for each opcode; the bus for each set of sprites */
+	int stepping; u32 st_from;
+	u8 ddr, port, float_; int exitcode, testing; /* -1: running; testing: $D7FF ends it */
+	u8 nmi; u32 nmi_t; u8 nmi_old;
+	u8 keys[8], joy1, joy2, restore; struct cia c1, c2; struct vic v; u8 sid[32]; u32 rnd;
+};
+extern struct c64 C;
+int  c64_init(const u8 *bas, const u8 *ker, const u8 *chr);
+void c64_reset(void);
+void c64_line(void);
+u32  c64_lines(void); u32 c64_time(void);            /* of the access in progress */
+void c64_resched(void); void c64_irqsched(void);
+void cia_reset(struct cia *c); void cia_sync(struct cia *c, u32 t);
+int  cia_read(struct cia *c, int r, u32 t); void cia_write(struct cia *c, int r, int v, u32 t); u32 cia_next(struct cia *c);
+void vic_sync(u32 t); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
+#endif

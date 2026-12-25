@@ -1,0 +1,9 @@
+#!/bin/sh
+# builds test/run for qemu-m68k
+cd "$(dirname "$0")"; O=${O:-/tmp/c64}; mkdir -p $O; CC="m68k-linux-gnu-gcc -m68060 -O2 -Wall -Wno-misleading-indentation -fno-strict-aliasing -fleading-underscore -DCSCHED"
+vasmm68k_mot -I../src -m68060 -Felf -quiet -DCPU_CMOS=0 -DMEM_MODE=3 -DUNSTABLE='$ee' -o $O/cpu.o ../src/cpu6502_060.asm || exit 1
+for f in vicline vicspr sched; do vasmm68k_mot -I../src -m68060 -Felf -quiet -o $O/$f.o ../src/$f.asm || exit 1; done
+for f in ../src/*.c run.c; do $CC -c $f -o $O/$(basename $f .c).o || exit 1; done
+m68k-linux-gnu-ld -r -o $O/all.o $O/cpu.o $O/c64.o $O/cia.o $O/vic.o $O/vicline.o $O/vicspr.o  $O/run.o 2>/dev/null || exit 1
+m68k-linux-gnu-nm $O/all.o | awk '$1=="U"&&$2~/^_/{print $2" "substr($2,2)}' >$O/ren; echo "_main main" >>$O/ren
+m68k-linux-gnu-objcopy --redefine-syms=$O/ren $O/all.o; m68k-linux-gnu-gcc -m68060 -static -Wl,-z,execstack $O/all.o -o $O/run 2>&1 | grep -v "warning\|NOTE"

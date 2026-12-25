@@ -1,0 +1,227 @@
+/* main.c - Commodore 64 for the Amiga with 68060: a first program to try games
+ *
+ * Screen: AGA planar, or any graphics card through P96. Joystick by
+ * lowlevel.library. No MMU, no FPU, no hardware taken from the system. No
+ * sound and no disk yet. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <exec/types.h>
+#include <exec/memory.h>
+#include <exec/io.h>
+#include <devices/timer.h>
+#include <graphics/displayinfo.h>
+#include <graphics/videocontrol.h>
+#include <intuition/screens.h>
+#include <libraries/asl.h>
+#include <libraries/lowlevel.h>
+#include <workbench/startup.h>
+#include <proto/exec.h>
+#include <proto/dos.h>
+#include <proto/graphics.h>
+#include <proto/intuition.h>
+#include <proto/asl.h>
+#include <proto/lowlevel.h>
+#include <proto/timer.h>
+#include <proto/Picasso96.h>
+#include <clib/alib_protos.h>
+#include "../src/c64.h"
+
+#define NAME "C64060"
+#define VERSION "0.1"
+static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (25.12.2026)";
+void v_c2p(const u32 *, u32 *, u32 *, u32 *, u32 *, int);
+int v_diff(const u32 *, u32 *);
+void v_chunky(const u8 *, u8 *, const u16 *, int);
+
+struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S"
+static LONG arg[A_COUNT];
+static struct timerequest treq; static ULONG efreq;
+static ULONG tick(void) { struct EClockVal e; efreq = ReadEClock(&e); return e.ev_lo; }
+static void fail(const char *s) { struct EasyStruct e = { sizeof e, 0, (STRPTR)NAME, (STRPTR)"%s", (STRPTR)"OK" }; APTR a = (APTR)s; EasyRequestArgs(NULL, &e, NULL, &a); }
+
+/* ---- screen: 320 pixels, the window and the border above and below ---------- */
+static struct Screen *scr; static struct Window *win; static UBYTE *blank, *planes[4]; static int rtg, rowbytes, top, height;
+static u32 shadow[256][40]; static UBYTE dirty[256]; static u16 pairs[256]; static ULONG drawn, lines_;
+static const UBYTE pal[16][3] = { {0,0,0},{255,255,255},{136,57,50},{103,182,189},{139,63,150},{85,160,73},{64,49,141},{191,206,114},{139,84,41},{87,66,0},{184,105,98},{80,80,80},{120,120,120},{148,224,137},{120,105,196},{159,159,159} };
+
+static int open_display(int want)
+{
+	static struct TagItem border[] = { { VTAG_BORDERBLANK_SET, TRUE }, { TAG_DONE, 0 } };
+	ULONG t[16 * 3 + 2]; int i, k;
+	rtg = 0;
+	if (want != 1 && (P96Base = OpenLibrary((STRPTR)"Picasso96API.library", 2))) {
+		ULONG id = p96BestModeIDTags(P96BIDTAG_NominalWidth, 320, P96BIDTAG_NominalHeight, 240, P96BIDTAG_Depth, 8, P96BIDTAG_FormatsAllowed, RGBFF_CLUT, TAG_DONE);
+		if (id != INVALID_ID && (scr = OpenScreenTags(NULL, SA_DisplayID, id, SA_Width, 320, SA_Height, 240, SA_Depth, 8, SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Type, CUSTOMSCREEN, SA_Title, (ULONG)NAME, TAG_DONE))) {
+			if (p96GetBitMapAttr(scr->RastPort.BitMap, P96BMA_ISP96)) rtg = 1; else { CloseScreen(scr); scr = 0; }
+		}
+	}
+	if (!rtg) {
+		ULONG id = PAL_MONITOR_ID | LORES_KEY; struct Rectangle clip = { 0, 0, 319, 255 };
+		if (want == 2) return 0;
+		if (ModeNotAvailable(id)) id = LORES_KEY;
+		scr = OpenScreenTags(NULL, SA_DisplayID, id, SA_DClip, (ULONG)&clip, SA_Width, 320, SA_Height, 256, SA_Depth, 4, SA_VideoControl, (ULONG)border, SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Type, CUSTOMSCREEN, SA_Title, (ULONG)NAME, TAG_DONE);
+		if (!scr) return 0;
+		for (i = 0; i < 4; i++) planes[i] = scr->RastPort.BitMap->Planes[i];
+		rowbytes = scr->RastPort.BitMap->BytesPerRow;
+	}
+	height = rtg ? 240 : 256; top = rtg ? 31 : 23;
+	for (i = 0; i < 256; i++) pairs[i] = (i >> 4) << 8 | (i & 15);
+	win = OpenWindowTags(NULL, WA_CustomScreen, (ULONG)scr, WA_Left, 0, WA_Top, 0, WA_Width, scr->Width, WA_Height, scr->Height, WA_Backdrop, TRUE, WA_Borderless, TRUE, WA_Activate, TRUE, WA_RMBTrap, TRUE,
+		WA_SimpleRefresh, TRUE, WA_NoCareRefresh, TRUE, WA_IDCMP, IDCMP_RAWKEY | IDCMP_INACTIVEWINDOW | IDCMP_ACTIVEWINDOW, TAG_DONE);
+	if (!win) return 0;
+	t[0] = 16 << 16; for (i = 0; i < 16; i++) for (k = 0; k < 3; k++) t[1 + i * 3 + k] = pal[i][k] * 0x01010101u; t[49] = 0;
+	LoadRGB32(&scr->ViewPort, t);
+	if ((blank = AllocVec(16, MEMF_CHIP | MEMF_CLEAR))) SetPointer(win, (UWORD *)blank, 1, 16, 0, 0);
+	memset(shadow, 0, sizeof shadow); memset(dirty, 1, sizeof dirty);
+	return 1;
+}
+static void close_display(void)
+{
+	if (win) { ClearPointer(win); CloseWindow(win); win = 0; }
+	if (scr) { CloseScreen(scr); scr = 0; }
+	if (blank) { FreeVec(blank); blank = 0; }
+	if (P96Base) { CloseLibrary(P96Base); P96Base = 0; }
+}
+
+/* a line comes from the VIC: keep it if it is different */
+static void show_line(int y, const u32 *c)
+{
+	y -= top; if ((unsigned)y >= (unsigned)height) return;
+	if (v_diff(c + 4, shadow[y])) dirty[y] = 1;
+}
+
+/* the lines that changed go to the screen */
+static void show_frame(void)
+{
+	int y; LONG lock = 0; struct RenderInfo ri;
+	for (y = 0; y < height && !dirty[y]; y++);
+	drawn++;
+	if (y == height) return;
+	if (rtg && !(lock = p96LockBitMap(scr->RastPort.BitMap, (UBYTE *)&ri, sizeof ri))) return;
+	for (; y < height; y++) if (dirty[y]) {
+		dirty[y] = 0; lines_++;
+		if (rtg) v_chunky((u8 *)shadow[y], (u8 *)ri.Memory + y * ri.BytesPerRow, pairs, 40);
+		else { int o = y * rowbytes; v_c2p(shadow[y], (u32 *)(planes[0] + o), (u32 *)(planes[1] + o), (u32 *)(planes[2] + o), (u32 *)(planes[3] + o), 10); }
+	}
+	if (lock) p96UnlockBitMap(scr->RastPort.BitMap, lock);
+}
+
+/* ---- keyboard and joystick ----------------------------------------------------- */
+static int quit, paused, fast, port = 2; static UBYTE down[128], held[128];
+/* Amiga key, C64 key: column * 8 + row; 64 + n: with shift */
+static const UBYTE keymap[][2] = {
+	{0x01,56},{0x02,59},{0x03,8},{0x04,11},{0x05,16},{0x06,19},{0x07,24},{0x08,27},{0x09,32},{0x0a,35},{0x0b,43},{0x0c,53},{0x00,57},{0x0d,48},
+	{0x10,62},{0x11,9},{0x12,14},{0x13,17},{0x14,22},{0x15,25},{0x16,30},{0x17,33},{0x18,38},{0x19,41},{0x1a,46},{0x1b,49},
+	{0x20,10},{0x21,13},{0x22,18},{0x23,21},{0x24,26},{0x25,29},{0x26,34},{0x27,37},{0x28,42},{0x29,45},{0x2a,50},{0x2b,54},
+	{0x31,12},{0x32,23},{0x33,20},{0x34,31},{0x35,28},{0x36,39},{0x37,36},{0x38,47},{0x39,44},{0x3a,55},
+	{0x40,60},{0x41,0},{0x42,58},{0x44,1},{0x45,63},{0x46,51},{0x4c,64+7},{0x4d,7},{0x4e,2},{0x4f,64+2},{0x5e,40},{0x4a,43},
+	{0x50,4},{0x51,64+4},{0x52,5},{0x53,64+5},{0x54,6},{0x55,64+6},{0x56,3},{0x57,64+3},{0x60,15},{0x61,52},{0x63,58},{0x64,61},{0x65,61},{0x66,61} };
+
+static void input(void)
+{
+	struct IntuiMessage *m; unsigned i; u8 j = 0;
+	while ((m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
+		ULONG cl = m->Class; int c = m->Code; ReplyMsg((struct Message *)m);
+		if (cl == IDCMP_RAWKEY) {
+			int k = c & 127, d = !(c & 128);
+			down[k] = d; if (d) held[k] = 3;        /* some keyboard adapters press and release at once */
+			if (d && k == 0x59) quit = 1;
+			if (d && k == 0x58) port = 3 - port;
+			if (d && k == 0x5b) fast = !fast;
+		} else if (cl == IDCMP_INACTIVEWINDOW) { paused = 1; memset(down, 0, 128); }
+		else { paused = 0; memset(dirty, 1, sizeof dirty); }
+	}
+	memset(C.keys, 0, 8);
+#define ON(k) (down[k] || held[k])
+	for (i = 0; i < sizeof keymap / 2; i++) if (ON(keymap[i][0])) { int k = keymap[i][1]; if (k & 64) C.keys[6] |= 16; k &= 63; C.keys[k >> 3] |= 1 << (k & 7); }
+	C.restore = ON(0x5f);
+	if (ON(0x3e)) j |= 1; if (ON(0x1e)) j |= 2; if (ON(0x2d)) j |= 4; if (ON(0x2f)) j |= 8; if (ON(0x0f) || ON(0x43)) j |= 16;       /* the numeric keys */
+	for (i = 0; i < 128; i++) if (held[i]) held[i]--;
+	if (LowLevelBase) { ULONG p = ReadJoyPort(1);
+		if ((p & JP_TYPE_MASK) == JP_TYPE_JOYSTK || (p & JP_TYPE_MASK) == JP_TYPE_GAMECTLR) {
+			if (p & JPF_JOY_UP) j |= 1; if (p & JPF_JOY_DOWN) j |= 2; if (p & JPF_JOY_LEFT) j |= 4; if (p & JPF_JOY_RIGHT) j |= 8; if (p & JPF_BUTTON_RED) j |= 16;
+			if (p & JPF_BUTTON_BLUE) C.keys[7] |= 16; } }
+	C.joy1 = port == 1 ? ~j : 255; C.joy2 = port == 2 ? ~j : 255;
+}
+
+/* ---- a program ----------------------------------------------------------------- */
+static UBYTE *load(const char *n, LONG *z)
+{
+	BPTR f = Open((STRPTR)n, MODE_OLDFILE); UBYTE *p = 0; LONG s;
+	if (!f) return 0;
+	Seek(f, 0, OFFSET_END); s = Seek(f, 0, OFFSET_BEGINNING);
+	if (s > 0 && (p = AllocVec(s, MEMF_ANY)) && Read(f, p, s) != s) { FreeVec(p); p = 0; }
+	Close(f); *z = s; return p;
+}
+static void frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line(); }
+
+static int run(const char *path, int want, ULONG limit)
+{
+	static UBYTE *rom[3]; static const char *names[] = { "PROGDIR:basic.901226-01.bin", "PROGDIR:kernal.901227-03.bin", "PROGDIR:characters.901225-01.bin" };
+	UBYTE *prg; LONG z, a; int i, skip = 0; ULONG n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0;
+	for (i = 0; i < 3; i++) if (!rom[i] && !(rom[i] = load(names[i], &z))) { char b[200]; sprintf(b, "I need this file next to the program:\n%s", names[i] + 8); fail(b); return 20; }
+	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
+	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
+	c64_reset(); C.v.show = 0; quit = paused = fast = 0; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
+	for (i = 0; i < 130; i++) frame();              /* until the BASIC is ready */
+	a = prg[0] | prg[1] << 8; z -= 2; if (a + z > 65536) z = 65536 - a;
+	memcpy(C.ram + a, prg + 2, z); FreeVec(prg); a += z;
+	C.ram[0x2d] = C.ram[0x2f] = C.ram[0x31] = C.ram[0xae] = a; C.ram[0x2e] = C.ram[0x30] = C.ram[0x32] = C.ram[0xaf] = a >> 8;
+	memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4;
+	if (!open_display(want)) { close_display(); fail("Can't open the screen."); return 20; }
+	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
+	C.v.slow = 0; memset(C.v.solid, 255, sizeof C.v.solid); t0 = due = tick();
+	while (!quit) {
+		ULONG x;
+		input();
+		if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) break;
+		if (paused && !limit) { WaitPort(win->UserPort); due = tick(); continue; }
+		if (limit) { int q = n % 100; if (n > 200 && q < 8) C.joy2 &= ~16; if (n > 200 && q > 50 && q < 58) C.joy1 &= ~16; if (q > 30 && q < 36) C.keys[7] |= 16; }     /* a test: press things */
+		x = tick();
+		C.v.show = skip ? 0 : show_line;
+		frame();
+		if (!skip) show_frame();
+		x = tick() - x; busy += x; if (n >= limit / 2) half += x; if (x > step) over++; if (x > worst) { worst = x; wx = n; }
+		due += step;
+		if (arg[A_FAST] || fast) { due = tick(); skip = 0; }
+		else {
+			LONG d = tick() - due;
+			if (d > (LONG)step) { late++; if (skip < 3) skip++; else skip = 0; if (d > (LONG)(8 * step)) due = tick(); }
+			else { skip = 0; while ((LONG)(tick() - due) < -(LONG)(efreq / 60)) WaitTOF(); while ((LONG)(tick() - due) < 0); }
+		}
+		n++;
+		if (limit && n >= limit) break;
+	}
+	t = tick() - t0;
+	close_display();
+	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
+	return 0;
+}
+
+static int ask(char *path, int size)
+{
+	static struct FileRequester *fr; int r = 0;
+	if (!AslBase && !(AslBase = OpenLibrary((STRPTR)"asl.library", 37))) return 0;
+	if (!fr) fr = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)NAME " " VERSION " by Estrayk", ASLFR_InitialDrawer, (ULONG)"PROGDIR:TOP40_PRG", ASLFR_DoPatterns, TRUE, ASLFR_InitialPattern, (ULONG)"#?.prg", ASLFR_InitialHeight, 220, TAG_DONE);
+	if (fr && AslRequestTags(fr, TAG_DONE) && fr->fr_File[0]) { strncpy(path, (char *)fr->fr_Drawer, size - 1); AddPart((STRPTR)path, fr->fr_File, size); r = 1; }
+	if (!r && fr) { FreeAslRequest(fr); fr = 0; }
+	return r;
+}
+
+int main(int argc, char **argv)
+{
+	static char path[512]; struct RDArgs *rd = 0; int rc = 0, want;
+	if (argc && !(rd = ReadArgs((STRPTR)TEMPLATE, arg, NULL))) { PrintFault(IoErr(), (STRPTR)NAME); return 20; }
+	if (OpenDevice((STRPTR)"timer.device", UNIT_ECLOCK, (struct IORequest *)&treq, 0)) return 20;
+	TimerBase = treq.tr_node.io_Device; LowLevelBase = OpenLibrary((STRPTR)"lowlevel.library", 40);
+	want = arg[A_AGA] ? 1 : arg[A_RTG] ? 2 : 0; if (arg[A_JOY1]) port = 1;
+	if (arg[A_FILE]) rc = run((char *)arg[A_FILE], want, arg[A_FRAMES] ? *(LONG *)arg[A_FRAMES] : 0);
+	else while (ask(path, sizeof path)) run(path, want, 0);
+	if (AslBase) CloseLibrary(AslBase);
+	if (LowLevelBase) CloseLibrary(LowLevelBase);
+	if (rd) FreeArgs(rd);
+	CloseDevice((struct IORequest *)&treq); return rc;
+}
