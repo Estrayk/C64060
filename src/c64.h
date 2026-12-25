@@ -72,9 +72,12 @@ struct c64 {
 	int stepping; u32 st_from;
 	u8 ddr, port, float_; int exitcode, testing; /* -1: running; testing: $D7FF ends it */
 	u8 nmi; u32 nmi_t; u8 nmi_old;
-	u8 keys[8], joy1, joy2, restore; struct cia c1, c2; struct vic v; u8 sid[32]; u32 rnd;
+	u8 keys[8], joy1, joy2, restore; struct cia c1, c2; struct vic v; u8 sid[32]; u32 rnd; int sidon;
 };
 extern u32 disk_busy;   /* it counts what is read and written, for a light */
+/* what the program writes in the SID, with its time */
+#define SIDQ 8192
+struct sidev { u32 t; u8 reg, val; u16 pad; }; extern struct sidev sidq[SIDQ]; extern volatile u32 sidq_head, sidq_tail;
 extern struct c64 C; extern struct drive D15; extern struct buslines C15;
 int  c64_init(const u8 *bas, const u8 *ker, const u8 *chr);
 void c64_reset(void);

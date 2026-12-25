@@ -82,6 +82,12 @@ int c64_rd(int a)
 	if (a < 0xde00) { a &= 15; if (a == 0) { u8 o = C.c2.pra | ~C.c2.ddra; if (D15.awake) drive_sync(t); return (o & 0x3f) | (D15.on ? drive_lines() : (o & 0x10 ? 0 : 0x40) | (o & 0x20 ? 0 : 0x80)); } if (a == 1) { if ((C.c2.cra | C.c2.crb) & 2) cia_sync(&C.c2, t); return pbtimers(&C.c2, C.c2.prb | ~C.c2.ddrb); } if (a == 2) return C.c2.ddra; if (a == 3) return C.c2.ddrb; return cia_read(&C.c2, a, t); }
 	return a < 0xe000 && a >= 0xde00 ? cart_read(a) : cart_id(a);
 }
+struct sidev sidq[SIDQ]; volatile u32 sidq_head, sidq_tail;
+static void sid_write(int r, int v, u32 t)
+{
+	if (C.sidon && r < 25 && C.sid[r] != v && sidq_head - sidq_tail < SIDQ) { struct sidev *q = &sidq[sidq_head & (SIDQ - 1)]; q->t = t; q->reg = r; q->val = v; sidq_head++; }
+	C.sid[r] = v;
+}
 void c64_wr(int a, int v)
 {
 	u32 t = c64_time();
@@ -93,7 +99,7 @@ void c64_wr(int a, int v)
 	if (a < 2) { if (a) C.port = v; else C.ddr = v; bank(); return; }
 	if (a < 0xa000 || a >= 0xe000) { cart_flash(a, v); return; }
 	if (a < 0xd400) { vic_write(a, v, t); return; }
-	if (a < 0xd800) { if (a == 0xd7ff && C.testing) { C.exitcode = v; C.cpu.cycles = 0; C.end = t + 1; } C.sid[a & 31] = v; return; }
+	if (a < 0xd800) { if (a == 0xd7ff && C.testing) { C.exitcode = v; C.cpu.cycles = 0; C.end = t + 1; } sid_write(a & 31, v, t); return; }
 	if (a < 0xdc00) { C.colram[a & 1023] = v & 15; return; }
 	if (a < 0xdd00) { cia_write(&C.c1, a, v, t); return; }
 	if (a >= 0xde00) { cart_write(a, v); return; }

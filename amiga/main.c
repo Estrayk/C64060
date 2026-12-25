@@ -1,8 +1,8 @@
 /* main.c - Commodore 64 for the Amiga with 68060: a first program to try games
  *
  * Screen: AGA planar, or any graphics card through P96. Joystick by
- * lowlevel.library. No MMU, no FPU, no hardware taken from the system. No
- * sound yet. */
+ * lowlevel.library. The SID of the Trinity, see sound.c. No MMU, no FPU, no
+ * hardware taken from the system. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,17 +26,18 @@
 #include <proto/Picasso96.h>
 #include <clib/alib_protos.h>
 #include "../src/c64.h"
+#include "sound.h"
 
 #define NAME "C64060"
-#define VERSION "0.6"
+#define VERSION "0.7"
 static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (25.12.2026)";
 void v_c2pm(const u32 *, u32 *, u32 *, u32 *, u32 *, u32, u32 *);
 int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
 static ULONG tick(void) { struct EClockVal e; efreq = ReadEClock(&e); return e.ev_lo; }
@@ -301,16 +302,17 @@ static int run(const char *path, int want, ULONG limit)
 	memset(sb, 0, sizeof sb); memset(sn, 0, sizeof sn); memset(ss, 0, sizeof ss); C.v.shadow = shadow[0]; C.v.changed = dirty; C.v.top = top; C.v.height = height;
 	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
 	C.v.slow = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } t0 = due = mt = tick();
+	if (!arg[A_NOSOUND] && snd_open(efreq, arg[A_8580] != 0)) snd_start();
 	while (!quit) {
 		ULONG x;
 		input();
-		if (newdisk) { change_disk(); due = mt = tick(); mb = mn = md = 0; }
+		if (newdisk) { snd_stop(); change_disk(); snd_start(); due = mt = tick(); mb = mn = md = 0; }
 		if (C.disk.needs && !warned) { warned = 1; message("THIS GAME NEEDS THE 1541 ROM"); }
 		if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) break;
-		if (paused && !limit) { WaitPort(win->UserPort); due = mt = tick(); mb = mn = md = 0; continue; }
+		if (paused && !limit) { snd_stop(); WaitPort(win->UserPort); snd_start(); due = mt = tick(); mb = mn = md = 0; continue; }
 		if (limit) { int q = n % 100; if (n > 200 && q < 8) C.joy2 &= ~16; if (n > 200 && q > 50 && q < 58) C.joy1 &= ~16; if (q > 30 && q < 36) C.keys[7] |= 16; }     /* a test: press things */
 		x = tick();
-		C.v.show = skip ? 0 : show_line;
+		snd_frame(C.clk, due); C.v.show = skip ? 0 : show_line;
 		frame();
 		if (!skip) { md++; if (showcpu) { light(); overlay(); } if (msgtime) show_message(); { ULONG w = limit ? tick() : 0; show_frame(); if (limit) { w = tick() - w; sent += w; ss[C.ram[0x2f0] & 15] += w; } } }
 		x = tick() - x; busy += x; mb += x;
@@ -328,10 +330,11 @@ static int run(const char *path, int want, ULONG limit)
 		n++;
 		if (limit && n >= limit) break;
 	}
-	t = tick() - t0;
+	t = tick() - t0; snd_stop(); snd_close();
 	close_display(); flash_save(path); disk_out();
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
+	if (limit) printf("  sound: %u writes, %u interrupts, %u late\n", snd_events, snd_ints, snd_late);
 	if (limit) { printf("  each second (* 1541):"); for (i = 0; i < nsec; i++) printf(" %d%s", sec[i] & 0x7fff, sec[i] & 0x8000 ? "*" : ""); printf("\n"); }
 	return 0;
 }
