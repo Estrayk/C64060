@@ -63,8 +63,8 @@ void bank(void)
 	C.float_ = (C.float_ & ~C.ddr) | (C.port & C.ddr);
 	C.ram[0] = C.ddr; C.ram[1] = (C.port & C.ddr) | (~C.ddr & 0x17) | (~C.ddr & 0xc8 & C.float_);
 }
-static int c1pa(void) { u8 o = C.c1.pra | ~C.c1.ddra, b = C.c1.prb | ~C.c1.ddrb; int i; u8 v = o & C.joy2; b &= C.joy1; for (i = 0; i < 8; i++) if (!(b >> i & 1)) { int k; for (k = 0; k < 8; k++) if (C.keys[k] >> i & 1) v &= ~(1 << k); } return v; }
-static int c1pb(void) { u8 o = C.c1.pra | ~C.c1.ddra, v = C.c1.prb | ~C.c1.ddrb; int k; o &= C.joy2; v &= C.joy1; for (k = 0; k < 8; k++) if (!(o >> k & 1)) v &= ~C.keys[k]; return v; }
+static int c1pa(void) { u8 o = C.c1.pra | ~C.c1.ddra, b = C.c1.prb | ~C.c1.ddrb; int i; u8 v = o & C.joy2; b &= C.joy1; if (!(*(u32 *)C.keys | *(u32 *)(C.keys + 4))) return v; for (i = 0; i < 8; i++) if (!(b >> i & 1)) { int k; for (k = 0; k < 8; k++) if (C.keys[k] >> i & 1) v &= ~(1 << k); } return v; }
+static int c1pb(void) { u8 o = C.c1.pra | ~C.c1.ddra, v = C.c1.prb | ~C.c1.ddrb; int k; o &= C.joy2; v &= C.joy1; if (!(*(u32 *)C.keys | *(u32 *)(C.keys + 4))) return v; for (k = 0; k < 8; k++) if (!(o >> k & 1)) v &= ~C.keys[k]; return v; }
 static int pbtimers(struct cia *c, int v)
 {
 	if (c->cra & 2) v = (v & ~0x40) | ((c->cra & 4) ? c->t[0].pb : c->t[0].run) << 6;
@@ -78,8 +78,8 @@ int c64_rd(int a)
 	if (a < 0xd400) return vic_read(a, t);
 	if (a < 0xd800) { C.rnd = C.rnd * 1103515245 + 12345; a &= 31; return a == 0x1b ? (C.rnd >> 16) & 255 : a == 0x1c ? 0 : a >= 0x19 && a < 0x1b ? 0xff : 0; }
 	if (a < 0xdc00) return C.colram[a & 1023] | (C.rnd >> 8 & 0xf0);
-	if (a < 0xdd00) { a &= 15; if (a == 0) { cia_sync(&C.c1, t); return c1pa(); } if (a == 1) { cia_sync(&C.c1, t); return pbtimers(&C.c1, c1pb()); } if (a == 2) return C.c1.ddra; if (a == 3) return C.c1.ddrb; return cia_read(&C.c1, a, t); }
-	if (a < 0xde00) { a &= 15; if (a == 0) { u8 o = C.c2.pra | ~C.c2.ddra; if (D15.awake) drive_sync(t); return (o & 0x3f) | (D15.on ? drive_lines() : (o & 0x10 ? 0 : 0x40) | (o & 0x20 ? 0 : 0x80)); } if (a == 1) { cia_sync(&C.c2, t); return pbtimers(&C.c2, C.c2.prb | ~C.c2.ddrb); } if (a == 2) return C.c2.ddra; if (a == 3) return C.c2.ddrb; return cia_read(&C.c2, a, t); }
+	if (a < 0xdd00) { a &= 15; if (a == 0) return c1pa(); if (a == 1) { if (!((C.c1.cra | C.c1.crb) & 2)) return c1pb(); cia_sync(&C.c1, t); return pbtimers(&C.c1, c1pb()); } if (a == 2) return C.c1.ddra; if (a == 3) return C.c1.ddrb; return cia_read(&C.c1, a, t); }
+	if (a < 0xde00) { a &= 15; if (a == 0) { u8 o = C.c2.pra | ~C.c2.ddra; if (D15.awake) drive_sync(t); return (o & 0x3f) | (D15.on ? drive_lines() : (o & 0x10 ? 0 : 0x40) | (o & 0x20 ? 0 : 0x80)); } if (a == 1) { if ((C.c2.cra | C.c2.crb) & 2) cia_sync(&C.c2, t); return pbtimers(&C.c2, C.c2.prb | ~C.c2.ddrb); } if (a == 2) return C.c2.ddra; if (a == 3) return C.c2.ddrb; return cia_read(&C.c2, a, t); }
 	return a < 0xe000 && a >= 0xde00 ? cart_read(a) : cart_id(a);
 }
 void c64_wr(int a, int v)

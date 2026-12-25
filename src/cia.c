@@ -137,9 +137,9 @@ int cia_read(struct cia *c, int r, u32 t)
 
 void cia_write(struct cia *c, int r, int v, u32 t)
 {
+	switch (r & 15) { case 0: c->pra = v; return; case 1: c->prb = v; return; case 2: c->ddra = v; return; case 3: c->ddrb = v; return; }      /* the ports have nothing to do with the timers */
 	cia_sync(c, t);
 	switch (r & 15) {
-	case 0: c->pra = v; break; case 1: c->prb = v; break; case 2: c->ddra = v; break; case 3: c->ddrb = v; break;
 	case 4: case 6: c->t[(r >> 1) & 1].latch = (c->t[(r >> 1) & 1].latch & 0xff00) | v; if (c->t[(r >> 1) & 1].load & 2) c->t[(r >> 1) & 1].cnt = c->t[(r >> 1) & 1].latch; break;
 	case 5: case 7: { struct citimer *m = &c->t[(r >> 1) & 1]; m->latch = (m->latch & 255) | v << 8; if (!((r == 7 ? c->crb : c->cra) & 1)) m->load |= 1; else if (m->load & 2) m->cnt = m->latch; break; }
 	case 8: case 9: case 10: case 11: { u8 *p = c->crb & 0x80 ? c->alarm : c->tod; static const u8 mk[4] = { 15, 127, 127, 0x9f };
