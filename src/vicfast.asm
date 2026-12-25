@@ -1,0 +1,799 @@
+; vicfast.asm - the VIC, a line at a time, for the 68060
+;
+; Most lines are like the one before: nothing was written to the VIC. All the
+; work of such a line is here, in one piece of code that fits in a corner of the
+; cache. The others go to vic.c, that knows all the special cases.
+	xdef	_vic_sync
+	xdef	_vic_halt
+	xdef	_v_sprites
+	xdef	_c64_read
+	xdef	_c64_write
+	xref	_c64_rd,_c64_wr,_vic_idle
+	xref	_C,_vic_sync_c,_vic_halt_c,_vic_fastline,_vic_setup,_vic_latch
+	xref	_vic_sprsetup,_vic_touch,_vic_hit,_vic_raise,_v_line,_v_sprite,_v_diff
+	include	"offs.i"
+LCYC	equ	63
+LINES	equ	312
+	section	code,code
+
+; void vic_sync(u32 t): all the lines that ended before t
+	cnop	0,16
+_vic_sync:
+	lea	_C,a0
+	move.l	4(sp),d0
+	move.l	d0,d1
+	sub.l	VT(a0),d0
+	ble.b	vs9			; nothing to do
+	sub.l	VT0(a0),d1
+	moveq	#2,d0
+	cmp.l	VCYC(a0),d0
+	bne.b	vs1
+	moveq	#LCYC,d0
+	cmp.l	d0,d1
+	bge.b	vs1			; the line has not ended
+	tst.l	VEXACT(a0)
+	bne.b	vs1
+	tst.l	VRASTER(a0)
+	beq.b	vs1
+vs9:	rts
+vs1:	move.l	4(sp),d1
+	movem.l	d2-d7/a2-a6,-(sp)
+	move.l	d1,-(sp)		; t
+	move.l	a0,a5
+vsl:	move.l	(sp),d1
+	move.l	d1,d0
+	sub.l	VT(a5),d0
+	ble.b	vse
+	moveq	#1,d2
+	move.l	VCYC(a5),d0
+	cmp.l	d2,d0
+	beq.w	newline
+	subq.l	#2,d0
+	or.l	VEXACT(a5),d0
+	bne.b	vsc
+	tst.l	VRASTER(a5)
+	beq.b	vsc
+	moveq	#LCYC,d2
+	sub.l	VT0(a5),d1
+	cmp.l	d2,d1
+	blt.b	vse
+	bsr.w	line
+	tst.l	d0
+	bne.b	vsl
+	clr.l	VZERO(a5)
+	moveq	#1,d0
+	move.l	d0,VEXACT(a5)
+vsc:	jsr	_vic_sync_c		; t is there
+vse:	addq.l	#4,sp
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+
+; cycle 1
+	cnop	0,8
+newline:
+	move.l	VRASTER(a5),d3
+	move.l	VT(a5),d4
+	addq.l	#1,d3
+	cmp.l	#LINES,d3
+	beq.b	vsc			; a new frame
+	moveq	#0,d0
+	moveq	#0,d1
+	move.b	VR+$11(a5),d0
+	move.b	VR+$12(a5),d1
+	and.l	#$80,d0
+	add.l	d0,d0
+	or.l	d1,d0
+	moveq	#0,d1
+	move.l	d3,VRASTER(a5)
+	cmp.l	d3,d0
+	bne.b	nl2
+	moveq	#1,d1
+	tst.l	VRASTERHIT(a5)
+	bne.b	nl2
+	move.l	d1,VRASTERHIT(a5)
+	move.l	d4,-(sp)
+	jsr	_vic_raise
+	addq.l	#4,sp
+	moveq	#1,d1
+nl2:	move.l	d1,VRASTERHIT(a5)
+	move.l	d4,VT0(a5)
+	addq.l	#1,d4
+	moveq	#2,d0
+	move.l	d4,VT(a5)
+	move.l	d0,VCYC(a5)
+	clr.b	VMOK(a5)
+	bra.w	vsl
+
+; void vic_halt(u32 s, u32 e): it stops the program from s to e
+	cnop	0,16
+_vic_halt:
+	lea	_C,a0
+	moveq	#2,d0
+	cmp.l	VCYC(a0),d0
+	bne.b	vh1
+	move.l	4(sp),d0
+	move.l	8(sp),d1
+	sub.l	VT0(a0),d0
+	sub.l	VT0(a0),d1
+	cmp.l	#74,d0
+	bge.b	vh9
+	cmp.l	#12,d1
+	blt.b	vh9
+	cmp.l	#54,d1
+	ble.b	vh2
+	tst.l	VEXACT(a0)
+	bne.b	vh2
+	tst.l	VRASTER(a0)
+	beq.b	vh2
+	movem.l	d2-d7/a2-a6,-(sp)	; sprites: all the line
+	move.l	a0,a5
+	bsr.w	line
+	movem.l	(sp)+,d2-d7/a2-a6
+	tst.l	d0
+	bne.b	vh9
+	moveq	#1,d0
+	move.l	d0,_C+VEXACT
+	bra.b	vh2
+vh1:	moveq	#1,d0
+	cmp.l	VCYC(a0),d0
+	beq.b	vh9
+vh2:	jmp	_vic_halt_c
+vh9:	rts
+
+; int c64_read(int address): what most programs read all the time is $D012
+	cnop	0,16
+_c64_read:
+	move.l	4(sp),d0
+	lea	_C,a0
+	sub.l	#$d011,d0
+	moveq	#1,d1
+	cmp.l	d1,d0
+	bhi.b	rdc
+	move.l	ENDC(a0),d1
+	tst.l	STEPPING(a0)
+	bne.b	rdc
+	sub.l	CPU_CYC(a0),d1
+	move.l	d0,-(sp)
+	sub.l	VT0(a0),d1
+	moveq	#LCYC,d0
+	cmp.l	d0,d1
+	bge.b	rdc2			; the line has ended
+	moveq	#2,d0
+	cmp.l	VCYC(a0),d0
+	bne.b	rdc2
+	tst.l	VEXACT(a0)
+	bne.b	rdc2
+	move.l	VRASTER(a0),d0
+	beq.b	rdc2
+	move.l	(sp)+,d1
+	beq.b	rd11
+	and.l	#255,d0
+	rts
+rd11:	lsr.l	#1,d0
+	move.b	VR+$11(a0),d1
+	and.l	#$80,d0
+	and.l	#$7f,d1
+	or.l	d1,d0
+	rts
+rdc2:	addq.l	#4,sp
+rdc:	jmp	_c64_rd
+
+; void c64_write(int address, int value): most of them are colours and sprites
+	cnop	0,16
+_c64_write:
+	move.l	4(sp),d0
+	lea	_C,a0
+	sub.l	#$d000,d0
+	moveq	#$2e,d1
+	cmp.l	d1,d0
+	bhi.b	wrc
+	moveq	#$20,d1
+	cmp.l	d1,d0
+	bcc.b	wr1			; a colour
+	moveq	#$10,d1			; the X of a sprite
+	cmp.l	d1,d0
+	bhi.b	wrc
+	btst	#0,d0
+	bne.b	wrc
+wr1:	move.l	ENDC(a0),d1
+	tst.l	STEPPING(a0)
+	bne.b	wrc
+	sub.l	CPU_CYC(a0),d1		; the write is in the cycle before
+	lea	VR(a0,d0.l),a1
+	sub.l	VT0(a0),d1
+	cmp.l	#54,d1
+	bge.b	wrc
+	tst.l	VEXACT(a0)
+	bne.b	wrc
+	tst.l	VRASTER(a0)
+	beq.b	wrc
+	move.l	d2,-(sp)
+	moveq	#2,d2
+	cmp.l	VCYC(a0),d2
+	bne.b	wrc2
+	move.b	15(sp),d2
+	cmp.b	(a1),d2
+	beq.b	wr9			; the same
+	move.b	d2,(a1)
+	move.l	VNLOG(a0),d2
+	cmp.l	#60,d2
+	bgt.b	wrc3
+	lea	(VLOG,a0,d2.l*4),a1
+	addq.l	#1,d2
+	move.b	d1,(a1)+
+	move.l	d2,VNLOG(a0)
+	move.b	d0,(a1)+
+	move.b	15(sp),(a1)
+wr9:	move.l	(sp)+,d2
+	rts
+wrc3:	move.b	15(sp),d2		; it has to look different, or it would do nothing
+	not.b	d2
+	move.b	d2,(a1)
+wrc2:	move.l	(sp)+,d2
+wrc:	jmp	_c64_wr
+
+cline:	jmp	_vic_fastline
+
+; One line, from cycle 2 on -> d0 = 0 if it could not
+; a5 = struct c64, d7 = raster, d6 = bad line
+	cnop	0,16
+line:	move.l	VRASTER(a5),d7
+	move.l	VEXACT(a5),d0
+	or.b	VALWAYS(a5),d0
+	or.b	(VKIND,a5,d7.l),d0
+	or.b	VHARD(a5),d0
+	bne.b	cline
+	tst.b	VMBORDER(a5)
+	beq.b	cline
+	tst.l	VNLOG(a5)
+	beq.b	ln1
+	tst.b	VBORDER(a5)		; some colours were written
+	bne.b	cline
+	tst.l	VWIDE(a5)
+	beq.b	cline
+	tst.l	VSHOW(a5)
+	beq.b	cline
+ln1:
+	moveq	#0,d6
+	moveq	#-$30,d0
+	move.l	VVCBASE(a5),d5
+	add.l	d7,d0
+	cmp.l	#$c7,d0
+	bhi.b	ln2
+	move.b	VLR+$11(a5),d1
+	eor.l	d7,d1
+	and.l	#7,d1
+	bne.b	ln2
+	tst.l	VDEN(a5)
+	beq.b	ln2
+	moveq	#1,d6
+ln2:	tst.b	VBORDER(a5)
+	beq.b	ln3
+	bra.b	ln4
+ln3:	cmp.l	VVCMAX(a5),d5
+	bgt.b	cline
+ln4:	move.l	d6,VBAD(a5)
+	move.l	d5,VVC(a5)
+	moveq	#0,d0
+	move.l	d0,VZERO(a5)
+	tst.l	VDIRTY(a5)
+	beq.b	ln5
+	jsr	_vic_setup
+ln5:	tst.l	d6
+	beq.b	ln6
+	clr.l	VRC(a5)
+	moveq	#1,d0
+	move.l	d0,VDISPLAY(a5)
+	move.l	d0,VLATCH(a5)
+	tst.b	VMOK(a5)
+	bne.b	ln6
+	; the characters: sprbase is 1016 bytes after the screen
+	move.l	VSPRBASE(a5),a0
+	lea	VCBUF(a5),a1
+	lea	-$3f8(a0,d5.l),a0
+	moveq	#4,d1
+cp1:	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	subq.l	#1,d1
+	bpl.b	cp1
+	lea	COLRAM(a5),a0
+	lea	VKBUF(a5),a1
+	add.l	d5,a0
+	moveq	#4,d1
+cp2:	move.l	(a0)+,(a1)+
+	move.l	(a0)+,(a1)+
+	subq.l	#1,d1
+	bpl.b	cp2
+; cycle 16: the counters of the sprites
+ln6:	moveq	#0,d3
+	move.b	VDMA(a5),d3
+	beq.b	dr0
+	move.b	VEXPF(a5),d2
+	cmp.b	#$ff,d2
+	bne.b	s16b
+	move.l	VMC(a5),d0		; all of them
+	move.l	VMC+4(a5),d1
+	move.l	d0,VMCBASE(a5)
+	move.l	d1,VMCBASE+4(a5)
+	bra.b	s16c
+s16b:	lea	VMC(a5),a0
+	lea	VMCBASE(a5),a1
+	and.l	d3,d2
+s16l:	btst	#0,d2
+	beq.b	s16n
+	move.b	(a0),(a1)
+s16n:	addq.l	#1,a0
+	addq.l	#1,a1
+	lsr.l	#1,d2
+	bne.b	s16l
+	move.l	VMCBASE(a5),d0
+	move.l	VMCBASE+4(a5),d1
+s16c:	tst.b	VENDS(a5)		; is any of them 63? only if it is in its last line
+	beq.b	dr0
+	and.b	VEXPF(a5),d3
+	lea	VMCBASE(a5),a0
+	moveq	#0,d1
+	moveq	#63,d0
+s16e:	btst	d1,d3
+	beq.b	s16f
+	cmp.b	(a0,d1.l),d0
+	bne.b	s16f
+	bclr	d1,VDMA(a5)
+s16f:	addq.l	#1,d1
+	cmp.b	#8,d1
+	bne.b	s16e
+; the graphics
+dr0:	tst.l	VSHOW(a5)
+	bne.b	dr00
+	tst.b	VDISP(a5)
+	beq.w	post
+dr00:
+	tst.b	VBORDER(a5)
+	bne.w	border0
+	tst.l	VDISPLAY(a5)
+	bne.b	dr0b
+	move.l	VIDLEPTR(a5),a0		; idle: the same byte all along the line
+	moveq	#0,d0
+	move.b	(a0),d0
+	cmp.l	VIDLEVAL(a5),d0
+	bne.b	dr0a
+	tst.l	VIDLE(a5)
+	bne.b	dr0c
+dr0a:	jsr	_vic_idle
+dr0c:	move.l	VVLP(a5),a6
+	move.l	VIDLE8(a5),12(a6)
+	move.l	VIDLE320(a5),16(a6)
+	bra.b	dr1b
+dr0b:	move.l	VLATCH(a5),d0
+	or.l	VIDLE(a5),d0
+	beq.b	dr1
+	jsr	_vic_latch
+dr1:	move.l	VVLP(a5),a6
+	move.l	VRC(a5),d0
+	move.l	VFONTBASE(a5),a0
+	lea	(a0,d0.l),a0
+	move.l	a0,12(a6)		; FONT
+	move.l	VBMPBASE(a5),a0
+	lea	(a0,d5.l*8),a0
+	add.l	d0,a0
+	move.l	a0,16(a6)		; BMP
+dr1b:
+	clr.l	(a6)			; no log
+	clr.l	4(a6)
+	move.l	VNLOG(a5),d1
+	bne.w	mklog
+dr1c:
+	move.b	#$ff,(VSOLID,a5,d7.l)
+	move.l	a6,-(sp)
+	jsr	_v_line
+	addq.l	#4,sp
+	tst.l	VNLOG(a5)
+	bne.w	uselog
+dr1d:	move.l	VBORD(a5),d2
+	move.l	VLBUF(a5),a2
+	tst.b	VDISP(a5)
+	beq.b	dr3
+	bsr.w	spr
+	move.l	VBORD(a5),d2
+	move.l	VLBUF(a5),a2
+	move.l	d2,(a2)			; not over the border
+	move.l	d2,4(a2)
+	move.l	d2,8(a2)
+	move.l	d2,12(a2)
+	move.l	d2,44*4(a2)
+	move.l	d2,45*4(a2)
+	move.l	d2,46*4(a2)
+	move.l	d2,47*4(a2)
+dr3:	tst.l	VWIDE(a5)
+	bne.b	dr4
+	moveq	#15,d1			; 38 columns
+	move.l	16(a2),d0
+	and.l	d1,d0
+	move.l	d2,d3
+	and.l	d2,d1
+	eor.l	d1,d3
+	or.l	d3,d0
+	move.l	d0,16(a2)
+	move.l	42*4(a2),d0
+	and.b	#$f0,d0
+	or.l	d1,d0
+	move.l	d0,42*4(a2)
+	move.l	d2,43*4(a2)
+dr4:	tst.l	VSHOW(a5)
+	beq.w	post
+	bsr.w	out
+	bra.w	post
+; the log for _v_line: the colours of the graphics count from the next cycle on
+mklog:	move.l	VWL(a5),a1
+	lea	VLOG(a5),a0
+	move.l	a1,(a6)
+ml1:	move.l	(a0)+,d0		; cycle, register, value, 0
+	lsr.l	#8,d0
+	move.l	d0,d2
+	lsr.l	#8,d2
+	and.l	#$ff,d2
+	sub.l	#$20,d2
+	bmi.b	ml3
+	beq.b	ml2
+	subq.l	#4,d2
+	bgt.b	ml3
+	add.l	#$10000,d0
+ml2:	move.l	d0,(a1)+
+ml3:	subq.l	#1,d1
+	bne.b	ml1
+	move.l	a1,4(a6)
+	bra.w	dr1c
+; and after the line: what was written is there now.
+uselog:	move.l	VNLOG(a5),d1
+	lea	VLOG(a5),a0
+	lea	VLR(a5),a1
+	moveq	#0,d2
+ul1:	move.w	(a0)+,d0
+	move.b	d0,d2
+	move.b	(a0)+,d0
+	move.b	d0,(a1,d2.l)
+	addq.l	#1,a0
+	cmp.b	#$24,d2
+	bhi.b	ul3
+	cmp.b	#$20,d2
+	bcc.b	ul2
+ul3:	clr.l	VSPROK(a5)
+ul2:	subq.l	#1,d1
+	bne.b	ul1
+	move.l	d1,VNLOG(a5)
+	move.l	d1,VDONE(a5)
+	move.l	VVLP(a5),a6
+	move.l	32(a6),VBORD(a5)
+	bra.w	dr1d
+border0:
+border:	moveq	#0,d0
+	move.b	VDISP(a5),d0
+	beq.b	bd0
+	move.l	d0,d1			; sprites behind the border: only to know if they touch
+	subq.l	#1,d1
+	and.l	d0,d1
+	beq.b	bd0			; only one
+	move.b	#$ff,(VSOLID,a5,d7.l)
+	move.l	VFG(a5),a0
+	moveq	#23,d1
+	moveq	#0,d0
+bdf:	move.l	d0,(a0)+
+	move.l	d0,(a0)+
+	subq.l	#1,d1
+	bpl.b	bdf
+	bsr.w	spr
+	tst.l	VSHOW(a5)
+	beq.w	post
+bd0:	tst.l	VSHOW(a5)
+	beq.w	post
+	moveq	#15,d0
+	and.b	VLR+$20(a5),d0
+	lea	(VSOLID,a5,d7.l),a0
+	cmp.b	(a0),d0
+	beq.b	post			; it is there already
+	move.b	d0,(a0)
+	move.l	VLBUF(a5),a2
+	move.l	VBORD(a5),d2
+	moveq	#23,d0
+	move.l	a2,a0
+bd1:	move.l	d2,(a0)+
+	subq.l	#1,d0
+	move.l	d2,(a0)+
+	tst.l	d0
+	bpl.b	bd1
+	bsr.w	out
+; the rest of the line
+post:	moveq	#0,d1
+	move.b	d7,d1
+	move.b	VDMA(a5),d2
+	move.b	(VYLIN,a5,d1.l),d4	; the sprites that begin here
+	move.b	d2,d0
+	not.b	d0
+	and.b	d4,d0
+	and.b	VLR+$15(a5),d0
+	beq.b	po2
+	or.b	d0,d2
+	or.b	d0,VEXPF(a5)
+	move.b	d2,VDMA(a5)
+	lea	VMCBASE(a5),a0
+po1:	lsr.b	#1,d0
+	bcc.b	po1b
+	clr.b	(a0)
+po1b:	addq.l	#1,a0
+	tst.b	d0
+	bne.b	po1
+po2:	moveq	#0,d3
+	move.b	VRC+3(a5),d3
+	tst.l	VDISPLAY(a5)
+	beq.b	po3
+	moveq	#40,d0
+	add.l	d0,d5
+	move.l	d5,VVC(a5)
+	cmp.b	#7,d3
+	bne.b	po4
+	move.l	d5,VVCBASE(a5)
+	move.l	d6,VDISPLAY(a5)		; it goes on only if it is a bad line
+	beq.b	po5
+	moveq	#0,d3
+	move.l	d3,VRC(a5)
+	bra.b	po5
+po4:	addq.l	#1,d3
+	move.l	d3,VRC(a5)
+	bra.b	po5
+po3:	cmp.b	#7,d3
+	bne.b	po5
+	move.l	d5,VVCBASE(a5)
+po5:	move.b	d2,d0
+	clr.b	VENDS(a5)
+	or.b	VDISP(a5),d0
+	beq.w	fin			; no sprites
+	move.b	VLR+$17(a5),d0
+	and.b	d2,d0
+	eor.b	d0,VEXPF(a5)
+	and.b	d2,VDISP(a5)
+	and.b	d2,d4
+	or.b	d4,VDISP(a5)
+	tst.b	d2
+	beq.w	fin
+; read them. d2 = which, a2 = pointers, a3 = data, a4 = counters
+	move.l	VMCBASE(a5),VMC(a5)
+	moveq	#0,d4			; ends
+	move.l	VMCBASE+4(a5),VMC+4(a5)
+	move.l	VSPRBASE(a5),a2
+	lea	VSDAT(a5),a3
+	lea	VMC(a5),a4
+	and.l	#255,d2
+	moveq	#1,d6
+	move.l	RAM(a5),a6
+	add.l	VLBANK(a5),a6
+	moveq	#0,d7
+f1:	lsr.l	#1,d2
+	bcc.b	f2
+	moveq	#0,d0
+	move.b	(a2),d0
+	move.b	(a4),d7
+	lsl.l	#6,d0
+	cmp.b	#60,d7
+	bne.b	f3
+	or.l	d6,d4
+f3:	move.l	d0,d1
+	and.l	#$3000,d1
+	cmp.l	#$1000,d1
+	beq.b	from
+	lea	(a6,d0.l),a0
+f4:	cmp.b	#61,d7
+	bhi.b	fwrap
+	move.l	(a0,d7.l),d0		; it reads one more
+	addq.l	#3,d7
+	clr.b	d0
+	and.l	#63,d7
+	move.l	d0,(a3)
+f5:	move.b	d7,(a4)
+f2:	addq.l	#1,a2
+	addq.l	#4,a3
+	addq.l	#1,a4
+	add.l	d6,d6
+	tst.l	d2
+	bne.b	f1
+	move.b	d4,VENDS(a5)
+fin:	moveq	#LCYC,d0
+	moveq	#99,d1
+	add.l	VT0(a5),d0
+	move.l	d1,VBAFROM(a5)
+	move.l	d0,VT(a5)
+	moveq	#1,d0
+	move.l	d0,VCYC(a5)
+	rts
+from:	btst	#6,VLBANK+2(a5)		; in banks 0 and 2 the VIC sees the characters
+	bne.b	fram
+	move.l	CHR(a5),a0
+	and.l	#$fff,d0
+	add.l	d0,a0
+	bra.b	f4
+fram:	lea	(a6,d0.l),a0
+	bra.b	f4
+fwrap:	moveq	#0,d0
+	moveq	#2,d1
+fw1:	lsl.l	#8,d0
+	move.b	(a0,d7.l),d0
+	addq.l	#1,d7
+	and.l	#63,d7
+	subq.l	#1,d1
+	bpl.b	fw1
+	lsl.l	#8,d0
+	move.l	d0,(a3)
+	bra.b	f5
+
+; lbuf to the screen; d7 = raster
+	cnop	0,8
+out:	move.l	VSHADOW(a5),d0
+	beq.b	ou2
+	move.l	d7,d3
+	sub.l	VTOP(a5),d3
+	cmp.l	VHEIGHT(a5),d3
+	bcc.b	ou9
+	move.l	d3,d1
+	lsl.l	#2,d1
+	add.l	d3,d1
+	lsl.l	#5,d1			; 160 bytes each
+	add.l	d1,d0
+	move.l	d0,-(sp)
+	pea	16(a2)
+	jsr	_v_diff
+	addq.l	#8,sp
+	tst.l	d0
+	beq.b	ou9
+	move.l	VCHANGED(a5),a0
+	lea	(a0,d3.l*2),a0
+	move.w	(a0),d1
+	or.w	d0,d1
+	move.w	d1,(a0)
+ou9:	rts
+ou2:	move.l	a2,-(sp)
+	move.l	d7,-(sp)
+	move.l	VSHOW(a5),a0
+	jsr	(a0)
+	addq.l	#8,sp
+	rts
+
+; void v_sprites(void): the sprites of V.disp in lbuf
+_v_sprites:
+	movem.l	d2-d7/a2-a6,-(sp)
+	lea	_C,a5
+	bsr.b	spr
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
+; keeps d5-d7, a5
+	cnop	0,16
+spr:	movem.l	d5-d7,-(sp)
+	moveq	#0,d0
+	move.b	VDISP(a5),d0
+	cmp.l	VSPRSET(a5),d0
+	bne.b	sr1
+	tst.l	VSPROK(a5)
+	bne.b	sr2
+sr1:	jsr	_vic_sprsetup
+sr2:	moveq	#0,d7
+	move.b	VSPRVIS(a5),d7
+	beq.w	sr9
+	move.l	VSPRHI(a5),d1
+	move.l	VSPRLO(a5),d0
+	move.l	VSPM(a5),a0
+	sub.l	d0,d1
+	moveq	#0,d2
+	lea	(a0,d0.l*4),a0
+sr3:	move.l	d2,(a0)+
+	subq.l	#1,d1
+	bgt.b	sr3
+	move.l	VXS(a5),d3		; the scroll moves the foreground too
+	beq.b	sr6
+	lsl.l	#2,d3
+	move.l	VSPRHI(a5),d1
+	moveq	#44,d2
+	cmp.l	d2,d1
+	ble.b	sr4
+	move.l	d2,d1
+sr4:	moveq	#4,d2
+	cmp.l	d2,d0
+	bge.b	sr4b
+	move.l	d2,d0
+sr4b:	sub.l	d0,d1
+	ble.b	sr6
+	move.l	VFG(a5),a0
+	moveq	#32,d4
+	lea	(a0,d0.l*4),a0
+	sub.l	d3,d4
+	moveq	#0,d5
+	cmp.l	d2,d0
+	beq.b	sr5
+	move.l	-4(a0),d5
+	lsl.l	d4,d5
+sr5:	move.l	(a0),d0
+	move.l	d0,d2
+	lsr.l	d3,d0
+	lsl.l	d4,d2
+	or.l	d5,d0
+	move.l	d2,d5
+	move.l	d0,(a0)+
+	subq.l	#1,d1
+	bgt.b	sr5
+; from 7 to 0, for the priority. d6 = who touches (graphics << 8 | sprites)
+sr6:	moveq	#0,d6
+	moveq	#7,d5
+	lea	VDESC+7*48(a5),a2
+	lea	VSDAT+7*4(a5),a3
+sr7:	btst	d5,d7
+	beq.b	sr8
+	move.l	(a3),d0
+	beq.b	sr8			; it is empty
+	clr.l	40(a2)
+	clr.l	44(a2)
+	btst	d5,VSPRWIDE(a5)
+	bne.b	wide
+	move.l	a2,-(sp)
+	jsr	_v_sprite
+	addq.l	#4,sp
+	move.l	40(a2),d0
+	move.l	44(a2),d1
+sr7b:	tst.l	d1
+	beq.b	sr7c
+	bset	d5,d6
+sr7c:	tst.l	d0
+	beq.b	sr8
+	moveq	#8,d1
+	add.l	d5,d1
+	bset	d1,d6
+sr8:	lea	-48(a2),a2
+	subq.l	#4,a3
+	subq.l	#1,d5
+	bpl.b	sr7
+	move.l	d6,d0
+	and.l	#255,d0
+	beq.b	sr8b
+	move.l	d0,-(sp)
+	jsr	_vic_touch
+	addq.l	#4,sp
+sr8b:	lsr.l	#8,d6
+	beq.b	sr9
+	move.l	d6,-(sp)
+	jsr	_vic_hit
+	addq.l	#4,sp
+sr9:	movem.l	(sp)+,d5-d7
+	rts
+; twice as wide: two halves
+wide:	move.l	VXHI(a5),a0
+	btst	d5,VSPRMC(a5)
+	beq.b	wi1
+	move.l	VXMC(a5),a0
+wi1:	subq.l	#8,sp
+	moveq	#0,d1
+	move.l	sp,a4
+	move.b	(a3),d1
+	move.w	(a0,d1.l*2),(a4)
+	move.b	1(a3),d1
+	move.w	(a0,d1.l*2),2(a4)
+	move.b	2(a3),d1
+	move.w	(a0,d1.l*2),4(a4)
+	move.l	a4,12(a2)
+	move.l	a2,-(sp)
+	jsr	_v_sprite
+	addq.l	#4,sp
+	move.l	40(a2),d2
+	move.l	44(a2),d3
+	btst	d5,VSPRVIS2(a5)
+	beq.b	wi2
+	lea	8*48(a2),a4
+	lea	3(sp),a0
+	clr.l	40(a4)
+	clr.l	44(a4)
+	move.l	a0,12(a4)
+	move.l	a4,-(sp)
+	jsr	_v_sprite
+	addq.l	#4,sp
+	or.l	40(a4),d2
+	or.l	44(a4),d3
+wi2:	addq.l	#8,sp
+	move.l	d2,d0
+	move.l	d3,d1
+	bra.w	sr7b
+	end

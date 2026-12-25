@@ -68,7 +68,7 @@ static int pbtimers(struct cia *c, int v)
 	if (c->crb & 2) v = (v & ~0x80) | ((c->crb & 4) ? c->t[1].pb : c->t[1].run) << 7;
 	return v;
 }
-static int rd(int a)
+int c64_rd(int a)
 {
 	u32 t = c64_time();
 	if (a < 0xd000) return cart_id(a);
@@ -79,7 +79,7 @@ static int rd(int a)
 	if (a < 0xde00) { a &= 15; if (a == 0) { u8 o = C.c2.pra | ~C.c2.ddra; return (o & 0x3f) | (o & 0x10 ? 0 : 0x40) | (o & 0x20 ? 0 : 0x80); } if (a == 1) { cia_sync(&C.c2, t); return pbtimers(&C.c2, C.c2.prb | ~C.c2.ddrb); } if (a == 2) return C.c2.ddra; if (a == 3) return C.c2.ddrb; return cia_read(&C.c2, a, t); }
 	return a < 0xe000 && a >= 0xde00 ? cart_read(a) : cart_id(a);
 }
-static void wr(int a, int v)
+void c64_wr(int a, int v)
 {
 	u32 t = c64_time();
 	if (a & 0x10000) {      /* indexed: first it reads there, maybe a page below */
@@ -225,6 +225,6 @@ int c64_init(const u8 *bas, const u8 *ker, const u8 *chr)
 	C.ram = (u8 *)(((unsigned long)C.base + 255) & ~255UL); C.bas = bas; C.ker = ker; C.chr = chr;
 	for (i = 0; i < 65536; i++) C.ram[i] = (i >> 7 & 1) ? 0xff : 0;
 	memset(C.ram + 65536, 0, 65536); memcpy(C.ram + 65536 + 0xa000, bas, 8192); memcpy(C.ram + 65536 + 0xd000, chr, 4096); memcpy(C.ram + 65536 + 0xe000, ker, 8192);
-	C.cart.type = -1; C.cpu.mem = C.ram; C.cpu.read = rd; C.cpu.write = wr; C.rnd = 1;
+	C.cart.type = -1; C.cpu.mem = C.ram; C.cpu.read = c64_read; C.cpu.write = c64_write; C.rnd = 1;
 	c64_reset(); return 1;
 }

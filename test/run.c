@@ -25,6 +25,7 @@ static void boot(void) { while (C.clk < 2600000) c64_line(); }
 static u32 shadow[312][40];
 int v_diff(const u32 *, u32 *);
 static void diff(int y, const u32 *c) { v_diff(c + 4, shadow[y]); }
+static void scenes(void) { static int sc = -1, i; if (getenv("SCENE") && C.ram[0x2f0] != sc) printf("frame %d scene %d\n", i, sc = C.ram[0x2f0]); i++; }
 void __attribute__((noinline)) bench_frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line(); }
 int main(int c, char **v)
 {
@@ -34,7 +35,7 @@ int main(int c, char **v)
 	C.testing = !getenv("NOTEST"); C.single = !getenv("BATCH");
 	boot();
 	if (c > 4 && !strcmp(v[2], "bench")) { int i, n = atoi(v[4]); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; memset(C.v.solid, 255, sizeof C.v.solid);
-		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; bench_frame(); }
+		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; scenes(); bench_frame(); }
 		printf("%u slow of %u\n", C.v.slow, C.v.frames * 312); return 0; }
 	if (c > 7 && !strcmp(v[2], "film")) {   /* film prg from to out always: the shadow of each frame, as on the Amiga */
 		int i, a = atoi(v[4]), n = atoi(v[5]); FILE *f = fopen(v[6], "wb"); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; memset(C.v.solid, 255, sizeof C.v.solid); C.v.always = atoi(v[7]); C.single = getenv("BATCH") == 0;

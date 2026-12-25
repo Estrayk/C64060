@@ -25,9 +25,16 @@ struct vic {
 	u8 lr[64]; int lbank, bank;     /* the same, as the line that is drawn sees them */
 	struct { u8 cyc, reg, val, pad; } log[64]; int nlog, done;
 	u8 cbuf[40], kbuf[40]; u8 irq, vborder, mborder, dma, disp, disp57, expf, coll_ss, coll_sb;
-	u8 mc[8], mcbase[8], sdat[8][3]; int rasterhit; u32 irq_t;
+	u8 mc[8] __attribute__((aligned(4))), mcbase[8], sdat[8][4]; int rasterhit; u32 irq_t;
 	int bafrom;
-	u8 bpx[384]; u8 ysel[256], ylin[256]; u8 solid[LINES], ends, always, mok;  /* ends: sprites in their last line */   /* the sprites that start on each line: for the program, for the line that is drawn */
+	u8 bpx[384]; u8 ysel[256], ylin[256]; u8 solid[LINES], ends, always, mok, hard;     /* hard: the log has something that vicfast.asm can not do */
+	void *wl;
+	/* ready for vicfast.asm: they are good until a register is different */
+	u8 kind[LINES];         /* not 0: something is special on that line */
+	const u8 *fontbase, *bmpbase, *sprbase; u32 *lbuf, *fg, *spm; void *vl; u32 bord; int xs, wide, vcmax; const u8 *idleptr, *idle8, *idle320; int idleval;
+	u32 desc[16][12];       /* for v_sprite(): 0-7, and 8-15 the right half of the wide ones */
+	int sprok, sprset, sprlo, sprhi; u8 sprvis, sprvis2, sprwide, sprmc; const u16 *xmc, *xhi;
+	u32 *shadow; u16 *changed; int top, height;      /* where show() would put it: if it is not 0, it is done here */  /* ends: sprites in their last line */   /* the sprites that start on each line: for the program, for the line that is drawn */
 	void (*show)(int y, const u32 *cells);  /* 48 cells of 8 pixels, packed; the window is cells 4-43 */
 	u32 frames, slow;
 };
@@ -58,8 +65,8 @@ u32  c64_lines(void); u32 c64_time(void);            /* of the access in progres
 void c64_resched(void); void c64_irqsched(void);
 void cia_reset(struct cia *c); void cia_sync(struct cia *c, u32 t);
 int  cia_read(struct cia *c, int r, u32 t); void cia_write(struct cia *c, int r, int v, u32 t); u32 cia_next(struct cia *c);
-void vic_sync(u32 t); void vic_halt(u32 s, u32 e); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
+void vic_sync(u32 t); void vic_sync_c(u32 t); void vic_halt(u32 s, u32 e); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
 void bank(void);
 int  cart_load(const u8 *d, u32 size); void cart_free(void); void cart_reset(void); void cart_map(int p);
-void cart_write(int a, int v); int cart_read(int a); void cart_flash(int a, int v); int cart_id(int a); u8 *cart_data(int chip, int bank);
+void cart_write(int a, int v); int cart_read(int a); void cart_flash(int a, int v); int c64_read(int a); void c64_write(int a, int v); int c64_rd(int a); void c64_wr(int a, int v); int cart_id(int a); u8 *cart_data(int chip, int bank);
 #endif

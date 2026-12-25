@@ -101,6 +101,7 @@ IOON	equ	148		; b  not 0: writes to $Dxxx are I/O
 NOINT	equ	149		; b  internal: ended after CLI/PLP, one more opcode before an IRQ
 BRTK	equ	150		; b  ended with a taken branch in the same page: it looks for
 				;    interrupts one cycle before the others
+IDCNT	equ	152		; b  internal, with IDLE_SKIP
 INTF	equ	151		; b  ended with BRK or an interrupt: does not look for them
 
 ; CART: 0 = $0000-$9FFF is always RAM; 1 = $8000-$9FFF may be a cartridge;
@@ -986,7 +987,7 @@ RESUME:
 	moveq	#0,d7
 	moveq	#0,d0
 	move.l	DEFER(a6),d0
-	bne.s	ev2
+	bne.w	ev2
 ev1:
 	ifne	ATARI800
 	tst.b	_POKEY_irq_pending_mask
@@ -1026,6 +1027,11 @@ GO:
 	ifne	IDLE_SKIP
 	tst.l	IDLED(a6)
 	bne.w	IDLEAGAIN
+	ifeq	MEM_MODE-3
+	subq.b	#1,IDCNT(a6)		; it takes time to look: now and then
+	bpl.b	idx
+	move.b	#7,IDCNT(a6)
+	endif
 	moveq	#0,d0
 	clr.l	IDLE(a6)
 	move.b	(a2),d0
@@ -1041,7 +1047,7 @@ idx:
 
 ev2:	add.l	d0,d6
 	clr.l	DEFER(a6)
-	bra.s	ev1
+	bra.w	ev1
 
 ; End of an opcode that called an I/O handler: the handler may have raised
 ; an interrupt or changed the cycles left. Cycles are already counted.
@@ -2151,9 +2157,29 @@ op_40:	move.l	RS(a6),d7		; RTI
 op_4c:	move.w	(a2),d7			; JMP abs
 	ror.w	#8,d7
 	ROMCHK
+	ifeq	MEM_MODE-3
+	lea	-1(a2),a0
+	lea	(a5,d7.l),a2
+	moveq	#0,d7
+	cmp.l	a0,a2
+	beq.b	jself
+	NEXT	3
+jself:	subq.l	#1,d6			; to itself: until something happens. Whole rounds
+	moveq	#3,d7
+	move.l	d6,d0
+	divu.w	d7,d0
+	clr.w	d0
+	swap	d0
+	moveq	#0,d7
+	addq.l	#1,d0
+	move.l	d0,d6
+	moveq	#0,d0
+	NEXT	3
+	else
 	lea	(a5,d7.l),a2
 	moveq	#0,d7
 	NEXT	3
+	endif
 
 op_00	equ	OPBRK
 
@@ -2588,6 +2614,14 @@ is7:
 	ifeq	MEM_MODE-2
 	cmp.b	#2,(a4,d0.l)
 	beq.w	is6
+	endif
+	ifeq	MEM_MODE-3		; the I/O
+	tst.b	IOON(a6)
+	beq.w	is4
+	cmp.l	#$d000,d0
+	bcs.w	is4
+	cmp.l	#$e000,d0
+	bcs.w	is6
 	endif
 	ifeq	MEM_MODE-1		; the Lynx: joystick, switches, INTSET
 	cmp.l	#$fc00,d0

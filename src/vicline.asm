@@ -33,6 +33,7 @@ R16	equ	73
 REP	equ	76
 RUN	equ	80
 PREV	equ	84
+PTRS	equ	88
 	section	code,code
 
 ; void v_latch(const u8 *scr, const u8 *col, u32 *cells, const u32 *rep)
@@ -133,6 +134,8 @@ vl0:	moveq	#63,d1
 	beq.b	vl0
 	cmp.l	#2,d1
 	bls.b	vl3
+	cmp.l	#3,d1
+	beq.b	vl4
 	and.l	#15,d2
 	move.l	a4,LOG(a6)
 	move.l	REP(a6),a4		; a colour
@@ -144,12 +147,19 @@ vl0:	moveq	#63,d1
 	eor.l	d1,d0
 	move.l	d0,XB(a6)
 	bra.b	vl
+vl4:	move.l	a4,LOG(a6)		; other memory for the characters or the bitmap
+	move.l	PTRS(a6),a4
+	move.l	(a4)+,a1
+	move.l	a1,FONT(a6)
+	move.l	(a4)+,BMP(a6)
+	move.l	a4,PTRS(a6)
+	bra.w	vl
 vl3:	move.b	d2,(R11-1,a6,d1.l)
 	move.l	a4,LOG(a6)
 	bsr.w	setmode
 	bra.w	vl
 	cnop	0,4
-regs:	dc.w	1,0,0,0,0,2,0,0,0,0,0,0,0,0,0,BORD,BG0,BG1,BG2,BG3
+regs:	dc.w	1,3,0,0,0,2,0,0,0,0,0,0,0,0,0,BORD,BG0,BG1,BG2,BG3
 vl1:	subq.l	#2,a4
 vl2:	move.l	a4,LOG(a6)
 	moveq	#16,d0

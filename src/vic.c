@@ -16,9 +16,10 @@
 
 static u32 rep[16], tab[512][2], stab[512][4], cells_[164], *cells, lbuf_[80], *lbuf, fg_[80], *fg, spm[80];
 static u16 xhi[256], xmc[256];
+static void out(void) { VP; int y; if (!V.shadow) { V.show(V.raster, V.lbuf); return; } y = V.raster - V.top; if ((unsigned)y < (unsigned)V.height) V.changed[y] |= v_diff(V.lbuf + 4, V.shadow + y * 40); }
 static u8 idle8[8], idle320[320], zero40[40];
 static struct { u16 cyc; u8 reg, val; } wl[72];         /* the log for v_line() */
-static struct vline vl;
+static struct vline vl; static const u8 *ptrs[16];
 
 static const u8 *vptr(int a)
 { VP;
@@ -29,14 +30,17 @@ static const u8 *vptr(int a)
 #define vmem(a) (*vptr(a))
 static int isbadline(void) { VP; return V.raster >= 0x30 && V.raster <= 0xf7 && (V.raster & 7) == (R[0x11] & 7) && V.den; }
 static int cmpline(void) { VP; return V.r[0x12] | (V.r[0x11] & 0x80) << 1; }
+void vic_raise(u32 t) ;
 static void raise_(int bit, u32 t) { VP; C.evok = 0; V.irq |= bit; if ((V.irq & V.r[0x1a] & 15) && !(V.irq & 0x80)) { V.irq |= 0x80; V.irq_t = t; } }
+void vic_raise(u32 t) { raise_(1, t); }
 static void rastercheck(u32 t) { VP; int h = V.raster == cmpline(); if (h && !V.rasterhit) raise_(1, t); V.rasterhit = h; }
 
 void vic_reset(void)
 { VP;
-	void (*o)(int, const u32 *) = V.show; u32 t = V.t; int i, j;
-	memset(&V, 0, sizeof V); V.show = o; V.t = t; V.cyc = 1; V.vborder = 1; V.mborder = 1; V.expf = 255; V.bafrom = 99; V.dirty = 1; V.latch = 1; memset(V.solid, 255, sizeof V.solid); V.ysel[0] = V.ylin[0] = 255;
-	cells = (u32 *)(((unsigned long)cells_ + 15) & ~15UL); lbuf = (u32 *)(((unsigned long)lbuf_ + 15) & ~15UL); fg = (u32 *)(((unsigned long)fg_ + 15) & ~15UL);
+	void (*o)(int, const u32 *) = V.show; u32 t = V.t, *sh = V.shadow; u16 *ch = V.changed; int tp = V.top, he = V.height; int i, j;
+	memset(&V, 0, sizeof V); V.show = o; V.shadow = sh; V.changed = ch; V.top = tp; V.height = he; V.t = t; V.cyc = 1; V.vborder = 1; V.mborder = 1; V.expf = 255; V.bafrom = 99; V.dirty = 1; V.latch = 1; memset(V.solid, 255, sizeof V.solid); V.ysel[0] = V.ylin[0] = 255;
+	V.kind[0] = V.kind[0x30] = V.kind[51] = V.kind[55] = V.kind[247] = V.kind[251] = 1; V.xmc = xmc; V.xhi = xhi; V.vl = &vl; V.wl = wl; V.idle8 = idle8; V.idle320 = idle320; V.idleval = -1;
+	cells = (u32 *)(((unsigned long)cells_ + 15) & ~15UL); lbuf = (u32 *)(((unsigned long)lbuf_ + 15) & ~15UL); fg = (u32 *)(((unsigned long)fg_ + 15) & ~15UL); V.lbuf = lbuf; V.fg = fg; V.spm = spm;
 	memset(tab, 0, sizeof tab); memset(stab, 0, sizeof stab);
 	for (i = 0; i < 16; i++) rep[i] = i * 0x11111111U;
 	for (i = 0; i < 256; i++) {
@@ -58,59 +62,63 @@ static void crunch(int m)
 		if (b == 63) V.ends |= 1 << n; else V.ends &= ~(1 << n);
 	}
 }
+static void setreg(int r, int v, int cyc)
+{ VP;
+	if (r == BANK) { V.lbank = v << 14; V.dirty = 1; return; }
+	if (r < 0x11) { if (r < 16 && r & 1) { V.ylin[R[r]] &= ~(1 << (r >> 1)); V.ylin[v] |= 1 << (r >> 1); } else V.sprok = 0; }
+	else if (r == 0x17) { if (cyc == 15) crunch(~v & 255); V.expf |= ~v & R[0x17]; }
+	else if ((r >= 0x1b && r <= 0x1d) || r >= 0x25) V.sprok = 0;
+	else V.dirty = 1;
+	R[r] = v;
+}
 /* the writes of the log done before cycle c have effect in it */
 static void apply(int c)
 { VP;
-	while (V.done < V.nlog && V.log[V.done].cyc < c) {
-		int r = V.log[V.done].reg, v = V.log[V.done].val;
-		if (r == BANK) V.lbank = v << 14; else { if (r < 16 && r & 1) { V.ylin[R[r]] &= ~(1 << (r >> 1)); V.ylin[v] |= 1 << (r >> 1); } else if (r == 0x17) { if (V.log[V.done].cyc == 15) crunch(~v & 255); V.expf |= ~v & R[0x17]; } R[r] = v; }
-		V.done++;
-	}
+	while (V.done < V.nlog && V.log[V.done].cyc < c) { setreg(V.log[V.done].reg, V.log[V.done].val, V.log[V.done].cyc); V.done++; }
 }
 
 /*---------------------------------------------------------------- sprites */
 /* They go on a line of 48 cells, that starts 32 pixels before the window */
-static void sprites(void)
+void vic_sprsetup(void)
 { VP;
-	struct vspr s; int n, all = 0, ss = 0, sb = 0, xs = R[0x16] & 7;
-	u8 seen[8]; int ns = 0;
-	if (!V.disp) return;
-	{	/* only the cells where there are sprites. The scroll moves the foreground too */
-		int lo = 48, hi = 0; u32 f, c;
-		for (n = 0; V.disp >> n; n++) if (V.disp >> n & 1) { int x = ((R[n * 2] | (R[0x10] >> n & 1) << 8) + 8) >> 3, w = R[0x1d] >> n & 1 ? 7 : 4; if (x >= 48) continue; if (x < lo) lo = x; if (x + w > hi) hi = x + w; }
-		for (n = lo; n < hi; n++) spm[n] = 0;
-		if (lo < 4) lo = 4; if (hi > 44) hi = 44;
-		if (xs && lo < hi) { c = lo > 4 ? fg[lo - 1] << (32 - 4 * xs) : 0; for (n = lo; n < hi; n++) { f = fg[n]; fg[n] = f >> (4 * xs) | c; c = f << (32 - 4 * xs); } }
+	int n, lo = 48, hi = 0;
+	V.sprok = 1; V.sprset = V.disp; V.sprwide = R[0x1d]; V.sprmc = R[0x1c]; V.sprvis = V.sprvis2 = 0;
+	for (n = 0; n < 8; n++) if (V.disp >> n & 1) {
+		struct vspr *s = (struct vspr *)V.desc[n], *q = (struct vspr *)V.desc[n + 8]; int x = (R[n * 2] | (R[0x10] >> n & 1) << 8) + 8, mc = R[0x1c] >> n & 1, w = R[0x1d] >> n & 1 ? 7 : 4;
+		if (x >= 384) continue;
+		V.sprvis |= 1 << n; if (x + 24 < 384) V.sprvis2 |= 1 << n;
+		s->line = lbuf; s->fg = fg; s->spm = spm; s->data = V.sdat[n]; s->tab = stab[mc ? 256 : 0]; s->x = x;
+		s->c1 = rep[R[0x25] & 15]; s->c2 = rep[R[0x27 + n] & 15]; s->c3 = mc ? rep[R[0x26] & 15] : s->c2; s->pri = R[0x1b] >> n & 1 ? ~0U : 0;
+		*q = *s; q->x = x + 24;
+		x >>= 3; if (x < lo) lo = x; if (x + w > hi) hi = x + w;
 	}
-	s.line = lbuf; s.fg = fg; s.spm = spm; s.c1 = rep[R[0x25] & 15];
-	for (n = 7; n >= 0; n--) if (V.disp >> n & 1) {
-		int x = (R[n * 2] | (R[0x10] >> n & 1) << 8) + 8, mc = R[0x1c] >> n & 1; const u8 *d = V.sdat[n]; u8 e[6];
-		if (!(d[0] | d[1] | d[2]) || x >= 384) continue;
-		s.x = x; s.tab = stab[mc ? 256 : 0]; s.c2 = rep[R[0x27 + n] & 15]; s.c3 = mc ? rep[R[0x26] & 15] : s.c2; s.pri = R[0x1b] >> n & 1 ? ~0U : 0; s.fgc = s.spc = 0;
-		if (R[0x1d] >> n & 1) {
-			const u16 *t = mc ? xmc : xhi; int a = t[d[0]], b = t[d[1]], c = t[d[2]];
-			e[0] = a >> 8; e[1] = a; e[2] = b >> 8; e[3] = b; e[4] = c >> 8; e[5] = c;
-			s.data = e; v_sprite(&s); s.x += 24; s.data = e + 3; if (s.x < 384) v_sprite(&s);
-		} else { s.data = d; v_sprite(&s); }
-		if (s.fgc) sb |= 1 << n;
-		if (s.spc) all = 1;
-		seen[ns++] = n;
-	}
-	if (all) {      /* who touches whom */
-		u32 m[8][7]; int i, j, k;
-		for (i = 0; i < ns; i++) {
-			int x, w, sh; const u8 *d; n = seen[i]; d = V.sdat[n]; x = (R[n * 2] | (R[0x10] >> n & 1) << 8) + 8; w = x >> 3; sh = (x & 7) * 4;
-			memset(m[i], 0, sizeof m[i]);
-			for (k = 0; k < 6; k++) { u32 q; int mc = R[0x1c] >> n & 1;
-				if (R[0x1d] >> n & 1) { int t = (mc ? xmc : xhi)[d[k >> 1]]; q = stab[(mc ? 256 : 0) + (k & 1 ? t & 255 : t >> 8)][3]; } else if (k > 2) break; else q = stab[(mc ? 256 : 0) + d[k]][3];
-				m[i][k] |= q >> sh; if (sh) m[i][k + 1] |= q << (32 - sh); }
-			for (j = 0; j < i; j++) { int o = seen[j], y = ((R[o * 2] | (R[0x10] >> o & 1) << 8) + 8) >> 3;
-				for (k = 0; k < 7; k++) { int l = w + k - y; if (l >= 0 && l < 7 && (m[i][k] & m[j][l])) { ss |= 1 << n | 1 << o; break; } } }
+	V.sprlo = lo; V.sprhi = hi;
+}
+/* The set m touches others, with a higher number: which? */
+static void touch(int n, u32 *m)
+{ VP;
+	int k, x = (R[n * 2] | (R[0x10] >> n & 1) << 8) + 8, sh = (x & 7) * 4, t; const u32 (*tb)[4] = (const u32 (*)[4])&stab[R[0x1c] >> n & 1 ? 256 : 0]; const u8 *d = V.sdat[n];
+	for (k = 0; k < 7; k++) m[k] = 0;
+	for (k = 0; k < 6; k++) { u32 q;
+		if (R[0x1d] >> n & 1) { t = (R[0x1c] >> n & 1 ? xmc : xhi)[d[k >> 1]]; q = tb[k & 1 ? t & 255 : t >> 8][3]; } else if (k > 2) break; else q = tb[d[k]][3];
+		m[k] |= q >> sh; if (sh) m[k + 1] |= q << (32 - sh); }
+}
+void vic_touch(int m)
+{ VP;
+	int n, j, k, ss = 0; u32 a[7], b[7];
+	for (n = 0; n < 8; n++) if (m >> n & 1) {
+		int x = ((R[n * 2] | (R[0x10] >> n & 1) << 8) + 8) >> 3, ok = 0;
+		for (j = n + 1; j < 8; j++) if (V.disp >> j & 1) {
+			int y, z = 1 << n | 1 << j; if (((ss | V.coll_ss) & z) == z) continue;        /* known */
+			y = ((R[j * 2] | (R[0x10] >> j & 1) << 8) + 8) >> 3; if (x - y > 6 || y - x > 6 || y >= 48) continue;
+			if (!ok) { touch(n, a); ok = 1; } touch(j, b);
+			for (k = 0; k < 7; k++) { int l = x + k - y; if (l >= 0 && l < 7 && (a[k] & b[l])) { ss |= z; break; } }
 		}
 	}
 	if (ss) { if (!V.coll_ss) raise_(4, V.t0 + 56); V.coll_ss |= ss; }
-	if (sb) { if (!V.coll_sb) raise_(2, V.t0 + 56); V.coll_sb |= sb; }
 }
+void vic_hit(int sb) { VP; if (!V.coll_sb) raise_(2, V.t0 + 56); V.coll_sb |= sb; }
+static void sprites(void) { VP; if (V.disp) v_sprites(); }
 
 static void fetch(int n)
 { VP;
@@ -151,7 +159,7 @@ static void cycle1(void)
 }
 static void cycle(void)
 { VP;
-	int c = V.cyc, n; static u8 px[48 * 8 + 16], fp[48 * 8 + 16], sd[8][3];
+	int c = V.cyc, n; static u8 px[48 * 8 + 16], fp[48 * 8 + 16], sd[8][4];
 	if (c == 1) { cycle1(); return; }
 	apply(c);
 	if (c == 2) { if (!V.raster) rastercheck(V.t); memset(fp, 0, sizeof fp); }
@@ -177,11 +185,11 @@ static void cycle(void)
 			case 4: col = p ? k : R[0x21 + (ch >> 6)]; break;
 			default: col = 0;
 			}
-			px[base + i + xs] = col & 15; fp[base + i + xs] = mc ? p >> 1 : p;
+			px[base + i + xs] = col & 15; fp[base + i + xs] = V.vborder ? 0 : mc ? p >> 1 : p;
 		}
 		if (V.display) V.vc = (V.vc + 1) & 1023;
 		V.vmli++;
-	} else if (c >= 13 && c <= 60) { int i, a = c < 16 ? (c - 13) * 8 : (c - 16) * 8 + 32, b = c < 16 ? a + 8 : a + 8; if (c == 56) a += R[0x16] & 7; for (i = a; i < b && i < 384; i++) { px[i] = R[0x21] & 15; fp[i] = 0; } }
+	} else if (c >= 13 && c <= 60) { int i, a = c < 16 ? (c - 13) * 8 : (c - 16) * 8 + 32, b = c < 16 ? a + 8 : a + 8; if (c == 56) a += R[0x16] & 7; if (c == 15) b += 8; for (i = a; i < b && i < 384; i++) { px[i] = R[0x21] & 15; fp[i] = 0; } }
 	/* matrix: read in the second half of cycles 15-54, for the graphics of the next one */
 	if (V.bad && c >= 15 && c <= 54 && V.vmli < 40) {
 		int i = V.vmli; V.latch = 1;
@@ -200,33 +208,54 @@ static void cycle(void)
 	if (c == 58) { sprites58(); rows(); }
 	if (c == 61) {          /* everything on this line is known; what is written from cycle 57 on does not count for the sprites */
 		int i; for (n = 0; n < 48; n++) { u32 a = 0, f = 0; for (i = 0; i < 8; i++) { a = a << 4 | px[n * 8 + i]; f = f << 4 | (fp[n * 8 + i] ? 15 : 0); } lbuf[n] = a; fg[n] = f; }
-		{ u8 xs = R[0x16]; u8 d = V.disp; R[0x16] &= ~7; u8 nx[8][3]; memcpy(nx, V.sdat, sizeof nx); memcpy(V.sdat, sd, sizeof nx); V.disp = V.disp57; sprites(); V.disp = d; memcpy(V.sdat, nx, sizeof nx); R[0x16] = xs; }
+		{ u8 d = V.disp; u8 nx[8][4]; memcpy(nx, V.sdat, sizeof nx); memcpy(V.sdat, sd, sizeof nx); V.disp = V.disp57; V.xs = 0; V.sprok = 0; sprites(); V.dirty = 1; V.disp = d; memcpy(V.sdat, nx, sizeof nx); }
 		for (n = 0; n < 384; n++) if (V.bpx[n] != 255) { int s = 4 * (7 - (n & 7)); lbuf[n >> 3] = (lbuf[n >> 3] & ~(15U << s)) | (u32)V.bpx[n] << s; }
-		if (V.show) { V.solid[V.raster] = 255; V.show(V.raster, lbuf); }
+		if (V.show) { V.solid[V.raster] = 255; out(); }
 	}
 	if (c == 57) { V.disp57 = V.disp; memcpy(sd, V.sdat, sizeof sd); }     /* 0 and 1 are read for the next line before this one is drawn */
 	if (c == 58 || c == 60 || c == 62) fetch((c - 58) >> 1); 
 	V.t++;
-	if (++V.cyc > 63) { apply(64); next37(); V.cyc = 1; V.nlog = V.done = 0; V.exact = 0; V.dirty = 1; }
+	if (++V.cyc > 63) { apply(64); next37(); V.cyc = 1; V.nlog = V.done = 0; V.hard = 0; V.exact = 0; V.dirty = 1; }
 }
 
-static void matrix(void) { VP; const u8 *p = vptr((R[0x18] & 0xf0) << 6 | V.vcbase), *k = C.colram + V.vcbase; memcpy(V.cbuf, p, 40); memcpy(V.kbuf, k, 40); }
+
+/* the registers of the graphics are different: get ready */
+void vic_setup(void)
+{ VP;
+	int i; vl.tab = tab[0]; vl.lat = cells; vl.fgm = fg + 4; vl.rep = rep; vl.dst = lbuf; V.bord = vl.bord = rep[R[0x20] & 15]; for (i = 0; i < 4; i++) vl.bg[i] = rep[R[0x21 + i] & 15];
+	vl.r11 = R[0x11]; vl.r16 = R[0x16]; v_modes(&vl); V.xs = R[0x16] & 7; V.wide = R[0x16] & 8;
+	V.fontbase = vptr((R[0x18] & 14) << 10); V.bmpbase = vptr((R[0x18] & 8) << 10); V.sprbase = vptr((R[0x18] & 0xf0) << 6 | 0x3f8); V.dirty = 0;
+	V.idleptr = vptr(R[0x11] & 0x40 ? 0x39ff : 0x3fff); V.vcmax = (R[0x11] & 0x20) && !(R[0x18] & 8) && !(V.lbank & 0x4000) ? 472 : 960;   /* the bitmap would go into the ROM */
+}
+void vic_idle(void) { VP; if (!V.idle) { v_latch(zero40, zero40, cells, rep); V.idle = 1; } V.idleval = *V.idleptr; memset(idle8, V.idleval, 8); memset(idle320, V.idleval, 320); }
+void vic_latch(void) { VP; v_latch(V.cbuf, V.kbuf, cells, rep); V.latch = V.idle = 0; V.latch = 0; }
 
 /*---------------------------------------------------------------- one line */
 /* What is left of the line after cycle 1. 0: it has to be done with cycle() */
-static int fastline(void)
+int vic_fastline(void)
 { VP;
-	int i, n = 0, vis, wide, drawn = 0; u32 c;
-	if (V.exact || V.always || V.mborder == 0 || (V.nlog > V.done && V.log[V.nlog - 1].cyc > 200)) return 0;
-	if (V.nlog) { apply(2); if (V.done) V.dirty = 1; }
+	int i, n = 0, vis, wide, drawn = 0, from = 12, scr, left, right; u32 c, sbank;
+	if (V.exact || V.always || (V.nlog > V.done && V.log[V.nlog - 1].cyc > 200)) return 0;
+	if (V.nlog) { apply(12); if (V.done) V.dirty = 1; }
 	if (V.vcbase > 960 && (V.display || isbadline())) return 0;
-	if ((!(R[0x18] & 8) && (R[0x11] & 0x20) && !(V.lbank & 0x4000) && V.vcbase >= 0x200 - 40)) return 0;     /* the bitmap goes into the character ROM */
+	if (V.vcbase >= 0x200 - 40 && !(V.lbank & V.bank << 14 & 0x4000) && ((R[0x11] | V.r[0x11]) & 0x20) && !(R[0x18] & V.r[0x18] & 8)) return 0;     /* the bitmap goes into the character ROM */
 	if (!V.raster) rastercheck(V.t0 + 1);
 	if (V.raster == 0x30 && (R[0x11] & 0x10)) V.den = 1;
-	V.bad = isbadline(); if (V.bad) V.display = 1;
-	V.vc = V.vcbase; if (V.bad) V.rc = 0;
+	V.bad = isbadline(); scr = R[0x18]; sbank = V.lbank;
+	for (i = V.done; i < V.nlog && V.log[i].cyc <= 15; i++) {       /* before it reads the screen */
+		int q = V.log[i].reg, w = V.log[i].val;
+		if (q == 0x11 && !V.bad && V.den && V.raster >= 0x30 && V.raster <= 0xf7 && (V.raster & 7) == (w & 7)) { V.bad = 1; from = V.log[i].cyc + 1; }
+		else if (q == 0x18 && V.log[i].cyc < 15) scr = w; else if (q == BANK && V.log[i].cyc < 15) sbank = w << 14;
+	}
+	V.vc = V.vcbase;
 	if (V.bad) {
-		if (!V.mok) matrix();
+		V.display = 1; if (from <= 14) V.rc = 0;
+		if (!V.mok || from > 12) {
+			u32 keep = V.lbank; const u8 *p; V.lbank = sbank; p = vptr((scr & 0xf0) << 6 | V.vcbase); V.lbank = keep;
+			if (from == 16) { u8 a = V.cbuf[0], k = V.kbuf[0]; memcpy(V.cbuf, p, 40); memcpy(V.kbuf, C.colram + V.vcbase, 40); V.cbuf[0] = a; V.kbuf[0] = k; }
+			else { memcpy(V.cbuf, p, 40); memcpy(V.kbuf, C.colram + V.vcbase, 40); }
+			for (i = from < 15 ? 0 : from - 15; i < from + 3 - 15; i++) { V.cbuf[i] = 0xff; V.kbuf[i] = C.ram[C.cpu.pc] & 15; }   /* it begins late: three cycles without the bus */
+		}
 		V.latch = 1;
 	}
 	if (V.dma) sprites16();
@@ -235,27 +264,48 @@ static int fastline(void)
 		int e = V.done; while (e < V.nlog && V.log[e].cyc < 17) { if (V.log[e].reg == 0x11) R[0x11] = V.log[e].val; e++; }
 		vertical();
 	} else vertical();
-	vis = !V.vborder; wide = R[0x16] & 8;
+	vis = !V.vborder; wide = R[0x16] & 8; left = !V.mborder; if (vis) V.mborder = 0;
+	if (V.nlog) {   /* the border closes in cycle 55 with 38 columns, in 57 with 40 */
+		int w55 = wide, w57 = wide;
+		for (i = V.done; i < V.nlog; i++) if (V.log[i].reg == 0x16) { if (V.log[i].cyc < 55) w55 = V.log[i].val & 8; if (V.log[i].cyc < 57) w57 = V.log[i].val & 8; }
+		if (!w55 || w57) V.mborder = 1;
+		wide = w55;
+	} else V.mborder = 1;
+	right = !V.mborder; left &= vis; right &= vis;
 	if (!vis && V.done == V.nlog && !V.disp) {      /* nothing but border: maybe it is there already */
 		int col = V.r[0x20] & 15;
-		if (V.show && V.solid[V.raster] != col) { V.solid[V.raster] = col; for (i = 0; i < 48; i++) lbuf[i] = rep[col]; V.show(V.raster, lbuf); }
+		if (V.show && V.solid[V.raster] != col) { V.solid[V.raster] = col; for (i = 0; i < 48; i++) lbuf[i] = rep[col]; out(); }
 		drawn = 1;
 	} else if (V.show || V.disp) {
 		if (V.show) V.solid[V.raster] = 255;
-		if (V.dirty) { vl.tab = tab[0]; vl.lat = cells; vl.fgm = fg + 4; vl.rep = rep; vl.dst = lbuf; vl.bord = rep[R[0x20] & 15]; for (i = 0; i < 4; i++) vl.bg[i] = rep[R[0x21 + i] & 15]; vl.r11 = R[0x11]; vl.r16 = R[0x16]; v_modes(&vl); V.dirty = 0; }
+		if (V.dirty) vic_setup();
 		if (vis) {
 			if (V.display) {
-				if (V.latch || V.idle) { v_latch(V.cbuf, V.kbuf, cells, rep); V.latch = V.idle = 0; }
+				if (V.latch || V.idle) { v_latch(V.cbuf, V.kbuf, cells, rep); V.latch = V.idle = 0; V.latch = 0; }
 				vl.font = vptr((R[0x18] & 14) << 10) + V.rc; vl.bmp = vptr((R[0x18] & 8) << 10) + V.vc * 8 + V.rc;
 			} else {
-				int g = vmem(R[0x11] & 0x40 ? 0x39ff : 0x3fff);
-				if (!V.idle) { v_latch(zero40, zero40, cells, rep); V.idle = 1; }
-				if (g != idle8[0] || g != idle320[0]) { memset(idle8, g, 8); memset(idle320, g, 320); }
+				V.idleptr = vptr(R[0x11] & 0x40 ? 0x39ff : 0x3fff); vic_idle();
 				vl.font = idle8; vl.bmp = idle320;
 			}
-			for (i = V.done; i < V.nlog; i++) { int r = V.log[i].reg; if (r == 0x11 || r == 0x16 || (r >= 0x20 && r <= 0x24)) { wl[n].cyc = V.log[i].cyc + (r != 0x20); wl[n].reg = r; wl[n].val = V.log[i].val; n++; } }
+			if (V.done < V.nlog) {
+				int m18 = R[0x18], np = 0; u32 keep = V.lbank;
+				for (i = V.done; i < V.nlog; i++) {
+					int r = V.log[i].reg, w = V.log[i].val;
+					if (r == 0x18 || r == BANK) {
+						if (r == 0x18) m18 = w; else V.lbank = w << 14;
+						if (!V.display || np > 14 || V.log[i].cyc > 55) continue;
+						ptrs[np++] = vptr((m18 & 14) << 10) + V.rc; ptrs[np++] = vptr((m18 & 8) << 10) + V.vc * 8 + V.rc; r = 0x12;
+					} else if (!(r == 0x11 || r == 0x16 || (r >= 0x20 && r <= 0x24))) continue;
+					wl[n].cyc = V.log[i].cyc + (r != 0x20); wl[n].reg = r; wl[n].val = w; n++;
+				}
+				V.lbank = keep; vl.ptrs = ptrs;
+			}
 			vl.log = wl; vl.logend = wl + n; v_line(&vl);
 			if (!wide) { c = vl.bord; if (n) { apply(18); hborder(32, 39, R[0x20] & 15); apply(56); hborder(343, 344, R[0x20] & 15); apply(57); hborder(344, 352, R[0x20] & 15); } else { c = rep[R[0x20] & 15]; lbuf[4] = (lbuf[4] & 15) | (c & ~15U); lbuf[42] = (lbuf[42] & ~15U) | (c & 15); lbuf[43] = c; } }
+			if (left) for (i = 0; i < 4; i++) lbuf[i] = rep[R[0x21] & 15];
+			if (right) for (i = 44; i < 48; i++) lbuf[i] = rep[V.r[0x21] & 15];
+			if (left && !wide) lbuf[4] = lbuf[4];
+			if (left | right) for (i = 0; i < 4; i++) fg[i] = fg[44 + i] = 0;
 		} else {                /* all border */
 			int from = 0, col = R[0x20] & 15;
 			for (i = V.done; i < V.nlog; i++) { int r = V.log[i].reg, k = V.log[i].cyc - 12; if (r == 0x11 || r == 0x16 || (r >= 0x21 && r <= 0x24)) V.dirty = 1; if (r == 0x20) { V.dirty = 1; if (k > from) { if (k > 48) k = 48; hborder(from * 8, k * 8, col); from = k; } col = V.log[i].val & 15; } }
@@ -270,51 +320,53 @@ static int fastline(void)
 	if (V.disp) {
 		static u32 keep[48];
 		if (V.nlog) apply(57);
+		V.xs = R[0x16] & 7;
 		if (V.vborder) { memcpy(keep, lbuf, sizeof keep); sprites(); memcpy(lbuf, keep, sizeof keep); }
 		else {
 			for (i = 0; i < 5; i++) keep[i] = lbuf[i]; for (i = 42; i < 48; i++) keep[i] = lbuf[i];
 			sprites();
-			for (i = 0; i < 4; i++) lbuf[i] = keep[i]; for (i = 44; i < 48; i++) lbuf[i] = keep[i];
-			if (!wide) { lbuf[4] = (lbuf[4] & 15) | (keep[4] & ~15U); lbuf[42] = (lbuf[42] & ~15U) | (keep[42] & 15); lbuf[43] = keep[43]; }
+			if (!left) for (i = 0; i < 4; i++) lbuf[i] = keep[i]; if (!right) for (i = 44; i < 48; i++) lbuf[i] = keep[i];
+			if (!wide && !right) { if (!left) lbuf[4] = (lbuf[4] & 15) | (keep[4] & ~15U); lbuf[42] = (lbuf[42] & ~15U) | (keep[42] & 15); lbuf[43] = keep[43]; }
 		}
 	}
-	if (V.show && !drawn) V.show(V.raster, lbuf);
-	if (V.nlog) apply(58);
+	if (V.show && !drawn) out();
+	if (V.nlog) { apply(58); V.bad = isbadline(); }
 	if (V.dma | V.disp) sprites58(); else V.ends = 0;
 	rows();
 	if (V.dma & 7) { fetch(0); if (V.nlog) apply(60); fetch(1); if (V.nlog) apply(62); fetch(2); }
-	if (V.nlog) { apply(64); V.nlog = V.done = 0; }
+	if (V.nlog) { apply(64); V.nlog = V.done = 0; V.hard = 0; }
 	vertical(); next37(); V.bafrom = 99; V.t = V.t0 + 63; V.cyc = 1;
 	return 1;
 }
 
 /* The VIC stops the program from s to e. What it reads in that time has to be
  * read now: the opcode that waits may write there when it goes on */
-void vic_halt(u32 s, u32 e)
+void vic_halt_c(u32 s, u32 e)
 { VP;
 	int i, x = e - V.t0;
 	if (V.cyc == 1 || (s32)(s - V.t0) >= 74 || x < 12) return;
 	if (V.cyc == 2 && !V.exact && !V.always) {
 		if (x <= 54) {          /* only the characters of a bad line */
-			if (V.vcbase > 960 || !isbadline()) return;
-			for (i = V.done; i < V.nlog; i++) if (V.log[i].reg == 0x18 || V.log[i].reg == 0x11 || V.log[i].reg == BANK) return;
-			matrix(); V.mok = 1; return;
+			u32 keep = V.lbank;
+			if (V.vcbase > 960 || !isbadline() || (V.r[0x11] ^ R[0x11]) & 7) return;
+			(void)i; V.lbank = V.bank << 14; memcpy(V.cbuf, vptr((V.r[0x18] & 0xf0) << 6 | V.vcbase), 40); memcpy(V.kbuf, C.colram + V.vcbase, 40);
+			V.lbank = keep; V.mok = 1; return;
 		}
-		if (V.raster || V.zero) { V.zero = 0; if (fastline()) return; }         /* sprites: all the line */
+		if (V.raster || V.zero) { V.zero = 0; if (vic_fastline()) return; }         /* sprites: all the line */
 		V.exact = 1;
 	}
 	V.exact = 1; while (V.cyc != 1 && (s32)(e - V.t) > 0) cycle();
 	if (V.cyc == 1) V.slow++;
 }
 
-void vic_sync(u32 t)
+void vic_sync_c(u32 t)
 { VP;
 	while ((s32)(t - V.t) > 0) {
 		if (V.cyc == 1) { cycle1(); continue; }
 		if (V.cyc > 2 || V.exact) { if (!V.exact) V.exact = 1; if ((s32)(t - V.t0) < 63) return; do cycle(); while (V.cyc != 1); V.slow++; continue; }
 		if ((s32)(t - V.t0) < 63) { if (!V.raster && !V.zero && (s32)(t - V.t0) > 1) { V.zero = 1; rastercheck(V.t0 + 1); } return; }
 		V.zero = 0;
-		if (!fastline()) V.exact = 1;
+		if (!vic_fastline()) V.exact = 1;
 	}
 }
 /* now, up to a cycle in the middle of a line */
@@ -339,7 +391,7 @@ int vic_read(int r, u32 t)
 	case 0x12: return V.raster & 255;
 	case 0x13: case 0x14: return 0;
 	case 0x16: return V.r[r] | 0xc0; case 0x18: return V.r[r] | 1;
-	case 0x19: if (V.disp && (V.r[0x1a] & 6)) now(t + 1); return V.irq | 0x70;
+	case 0x19: if (V.disp && (V.r[0x1a] & 6) && t + 1 - V.t0 >= 57) now(t + 1); return V.irq | 0x70;
 	case 0x1a: return V.r[r] | 0xf0;
 	case 0x1e: if (V.disp && t + 1 - V.t0 >= 61) now(t + 1); v = V.coll_ss; V.coll_ss = 0; return v;
 	case 0x1f: if (V.disp && t + 1 - V.t0 >= 61) now(t + 1); v = V.coll_sb; V.coll_sb = 0; return v;
@@ -351,13 +403,19 @@ static void logwrite(int r, int v, u32 t)
 { VP;
 	vic_sync(t + 1);
 	if (V.cyc == 1) {       /* the line is done, but for the last cycles: it is for the next one */
-		if (r == BANK) V.lbank = v << 14; else { if (r < 16 && r & 1) { V.ylin[R[r]] &= ~(1 << (r >> 1)); V.ylin[v] |= 1 << (r >> 1); } else if (r == 0x17) V.expf |= ~v & R[0x17]; R[r] = v; }
-		V.dirty = 1; return;
+		setreg(r, v, 0); return;
 	}
 	if (V.nlog == 64) { apply(V.log[63].cyc + 1); V.nlog = V.done = 0; V.dirty = 1; V.exact = 1; }
 	V.log[V.nlog].cyc = t - V.t0 + 1; V.log[V.nlog].reg = r; V.log[V.nlog++].val = v;
 }
-void vic_bank(int bank, u32 t) { VP; if (bank != V.bank) { logwrite(BANK, bank, t); if (t - V.t0 < 57) V.exact = 1; V.bank = bank; } }
+/* the memory of the characters or of the screen is another from cycle x on: only a problem if the VIC is reading the screen */
+static void pointers(int x)
+{ VP;
+	int y = V.raster;
+	if (V.cyc == 1 || y < 0x30 || y > 0xfb) return;
+	if (V.den && y <= 0xf7 && (y & 7) == (V.r[0x11] & 7) && x > 13 && x < 55) V.exact = 1;
+}
+void vic_bank(int bank, u32 t) { VP; if (bank != V.bank) { logwrite(BANK, bank, t); V.hard = 1; if (t - V.t0 < 57) { pointers(t - V.t0 + 1); if (!V.display) V.exact = 1; } V.bank = bank; } }
 
 void vic_write(int r, int v, u32 t)
 { VP;
@@ -367,9 +425,17 @@ void vic_write(int r, int v, u32 t)
 	if (r == 0x12) { if (v == V.r[r]) return; vic_sync(t + 1); V.r[r] = v; rastercheck(t + 1); c64_resched(); return; }
 	if (r >= 0x2f || r == 0x13 || r == 0x14 || r == 0x1e || r == 0x1f || (d = v ^ V.r[r]) == 0) return;
 	logwrite(r, v, t); if (r < 16 && r & 1) { V.ysel[V.r[r]] &= ~(1 << (r >> 1)); V.ysel[v] |= 1 << (r >> 1); } V.r[r] = v; x = t - V.t0 + 1;
+	if (V.nlog && (r == 0x11 || (r < 16 && r & 1) || r >= 0x16 && r <= 0x18 || r < 0x20 && x >= 54 || r >= 0x25 && x >= 54)) V.hard = 1;
 	/* what fastline() can not do in the middle of a line */
-	if (r == 0x11) { if ((d & 0x1f) && x < 58 && V.raster >= 0x2f && V.raster <= 0xfb) V.exact = 1; rastercheck(t + 1); c64_resched(); }
-	else if (r == 0x16) { if ((d & 8) && x >= 16 && x < 58) V.exact = 1; }
-	else if (r == 0x18) { if (x < 57 && (V.dma || (V.raster >= 0x30 && V.raster <= 0xfb))) V.exact = 1; }
+	if (r == 0x11) {
+		int y = V.raster, o = v ^ d;
+		if (V.cyc != 1 && x < 58 && y >= 0x2f && y <= 0xfb) {
+			if (((d & 0x18) && (y == 51 || y == 55 || y == 247 || y == 251)) || ((d & 0x10) && y == 0x30)) V.exact = 1;
+			if (x < 55 && V.den && y >= 0x30 && y <= 0xf7 && ((y & 7) == (o & 7) || ((y & 7) == (v & 7) && x > 15))) V.exact = 1;     /* it stops being a bad line, or it begins too late */
+		}
+		rastercheck(t + 1); c64_resched();
+	}
+	else if (r == 0x16) { if ((d & 8) && x >= 16 && x < 53) V.exact = 1; }    /* at the end of the line: to open the border */
+	else if (r == 0x18) { if (x < 57) pointers(x); }
 	else if (r <= 0x17) { if (r == 0x17 && x <= 15 && V.dma) V.exact = 1; if (r != 0x10 && !(r < 16 && !(r & 1))) c64_resched(); }
 }

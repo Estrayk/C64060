@@ -28,15 +28,15 @@
 #include "../src/c64.h"
 
 #define NAME "C64060"
-#define VERSION "0.3"
+#define VERSION "0.4"
 static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (25.12.2026)";
-void v_c2p(const u32 *, u32 *, u32 *, u32 *, u32 *, int);
+void v_c2pm(const u32 *, u32 *, u32 *, u32 *, u32 *, u32);
 int v_diff(const u32 *, u32 *);
-void v_chunky(const u8 *, u8 *, const u16 *, int);
+void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_CPU, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,CPU/S"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
 static ULONG tick(void) { struct EClockVal e; efreq = ReadEClock(&e); return e.ev_lo; }
@@ -44,7 +44,9 @@ static void fail(const char *s) { struct EasyStruct e = { sizeof e, 0, (STRPTR)N
 
 /* ---- screen: 320 pixels, the window and the border above and below ---------- */
 static struct Screen *scr; static struct Window *win; static UBYTE *blank, *planes[4]; static int rtg, rowbytes, top, height;
-static u32 shadow[256][40]; static UBYTE dirty[256]; static u16 pairs[256]; static ULONG drawn, lines_;
+static u32 shadow[256][40]; static u16 dirty[256];     /* the blocks of 32 pixels to send: bit 9 is the first */
+#define ALL 1023
+static u16 pairs[256]; static ULONG drawn, lines_;
 static const UBYTE pal[16][3] = { {0,0,0},{255,255,255},{136,57,50},{103,182,189},{139,63,150},{85,160,73},{64,49,141},{191,206,114},{139,84,41},{87,66,0},{184,105,98},{80,80,80},{120,120,120},{148,224,137},{120,105,196},{159,159,159} };
 
 static int open_display(int want)
@@ -75,7 +77,7 @@ static int open_display(int want)
 	t[0] = 16 << 16; for (i = 0; i < 16; i++) for (k = 0; k < 3; k++) t[1 + i * 3 + k] = pal[i][k] * 0x01010101u; t[49] = 0;
 	LoadRGB32(&scr->ViewPort, t);
 	if ((blank = AllocVec(16, MEMF_CHIP | MEMF_CLEAR))) SetPointer(win, (UWORD *)blank, 1, 16, 0, 0);
-	memset(shadow, 0, sizeof shadow); memset(dirty, 1, sizeof dirty);
+	memset(shadow, 0, sizeof shadow); memset(dirty, 255, sizeof dirty);
 	return 1;
 }
 static void close_display(void)
@@ -90,7 +92,7 @@ static void close_display(void)
 static void show_line(int y, const u32 *c)
 {
 	y -= top; if ((unsigned)y >= (unsigned)height) return;
-	if (v_diff(c + 4, shadow[y])) dirty[y] = 1;
+	dirty[y] |= v_diff(c + 4, shadow[y]);
 }
 
 /* the lines that changed go to the screen */
@@ -102,15 +104,29 @@ static void show_frame(void)
 	if (y == height) return;
 	if (rtg && !(lock = p96LockBitMap(scr->RastPort.BitMap, (UBYTE *)&ri, sizeof ri))) return;
 	for (; y < height; y++) if (dirty[y]) {
-		dirty[y] = 0; lines_++;
-		if (rtg) v_chunky((u8 *)shadow[y], (u8 *)ri.Memory + y * ri.BytesPerRow, pairs, 40);
-		else { int o = y * rowbytes; v_c2p(shadow[y], (u32 *)(planes[0] + o), (u32 *)(planes[1] + o), (u32 *)(planes[2] + o), (u32 *)(planes[3] + o), 10); }
+		u32 d = dirty[y]; dirty[y] = 0; lines_++;
+		if (rtg) v_chunkym((u8 *)shadow[y], (u8 *)ri.Memory + y * ri.BytesPerRow, pairs, d);
+		else { int o = y * rowbytes; v_c2pm(shadow[y], (u32 *)(planes[0] + o), (u32 *)(planes[1] + o), (u32 *)(planes[2] + o), (u32 *)(planes[3] + o), d); }
 	}
 	if (lock) p96UnlockBitMap(scr->RastPort.BitMap, lock);
 }
 
+/* how much of the 68060 it takes, at the top right. It goes on the picture of
+ * the VIC, that may have painted there again */
+static u32 digits[8][4]; static int metered;
+static void meter(int p)
+{
+	int i, r, k; char b[8]; sprintf(b, "%3d%%", p > 999 ? 999 : p); metered = 1;
+	for (r = 0; r < 8; r++) for (i = 0; i < 4; i++) { u32 l = 0; int g = C.chr[(unsigned char)b[i] * 8 + r]; for (k = 0; k < 8; k++) l = l << 4 | (g >> (7 - k) & 1); digits[r][i] = l; }
+}
+static void overlay(void)
+{
+	int r; u32 *s = shadow[2] + 36, *d = digits[0];
+	for (r = 0; r < 8; r++, s += 40, d += 4) if (s[0] != d[0] || s[1] != d[1] || s[2] != d[2] || s[3] != d[3]) { s[0] = d[0]; s[1] = d[1]; s[2] = d[2]; s[3] = d[3]; dirty[2 + r] |= 1; }
+}
+
 /* ---- keyboard and joystick ----------------------------------------------------- */
-static int quit, paused, fast, port = 2; static UBYTE down[128], held[128];
+static int quit, paused, fast, port = 2, showcpu; static UBYTE down[128], held[128];
 /* Amiga key, C64 key: column * 8 + row; 64 + n: with shift */
 static const UBYTE keymap[][2] = {
 	{0x01,56},{0x02,59},{0x03,8},{0x04,11},{0x05,16},{0x06,19},{0x07,24},{0x08,27},{0x09,32},{0x0a,35},{0x0b,43},{0x0c,53},{0x00,57},{0x0d,48},
@@ -131,8 +147,9 @@ static void input(void)
 			if (d && k == 0x59) quit = 1;
 			if (d && k == 0x58) port = 3 - port;
 			if (d && k == 0x5b) fast = !fast;
+			if (d && k == 0x5a) { showcpu = !showcpu; metered = 0; memset(C.v.solid, 255, sizeof C.v.solid); }
 		} else if (cl == IDCMP_INACTIVEWINDOW) { paused = 1; memset(down, 0, 128); }
-		else { paused = 0; memset(dirty, 1, sizeof dirty); }
+		else { paused = 0; memset(dirty, 255, sizeof dirty); }
 	}
 	memset(C.keys, 0, 8);
 #define ON(k) (down[k] || held[k])
@@ -184,7 +201,7 @@ static void frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line()
 static int run(const char *path, int want, ULONG limit)
 {
 	static UBYTE *rom[3]; static const char *names[] = { "PROGDIR:basic.901226-01.bin", "PROGDIR:kernal.901227-03.bin", "PROGDIR:characters.901225-01.bin" };
-	UBYTE *prg; LONG z, a; int i, skip = 0; ULONG n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0;
+	UBYTE *prg; LONG z, a; int i, skip = 0; ULONG n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0, mb = 0, mn = 0, sb[16], sn[16];
 	for (i = 0; i < 3; i++) if (!rom[i] && !(rom[i] = load(names[i], &z))) { char b[200]; sprintf(b, "I need this file next to the program:\n%s", names[i] + 8); fail(b); return 20; }
 	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
@@ -202,6 +219,7 @@ static int run(const char *path, int want, ULONG limit)
 		memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4;
 	}
 	if (!open_display(want)) { close_display(); fail("Can't open the screen."); return 20; }
+	memset(sb, 0, sizeof sb); memset(sn, 0, sizeof sn); C.v.shadow = shadow[0]; C.v.changed = dirty; C.v.top = top; C.v.height = height;
 	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
 	C.v.slow = 0; memset(C.v.solid, 255, sizeof C.v.solid); t0 = due = tick();
 	while (!quit) {
@@ -213,8 +231,11 @@ static int run(const char *path, int want, ULONG limit)
 		x = tick();
 		C.v.show = skip ? 0 : show_line;
 		frame();
-		if (!skip) show_frame();
-		x = tick() - x; busy += x; if (n >= limit / 2) half += x; if (x > step) over++; if (x > worst) { worst = x; wx = n; }
+		if (!skip) { if (metered) overlay(); show_frame(); }
+		x = tick() - x; busy += x; mb += x;
+		if (++mn == 25) { if (showcpu) meter(mb / (step / 4)); mb = mn = 0; }
+		if (limit && C.ram[0x2f1] == 'B' && C.ram[0x2f2] == 'E' && C.ram[0x2f3] == 'N') { sb[C.ram[0x2f0] & 15] += x; sn[C.ram[0x2f0] & 15]++; }
+		 if (n >= limit / 2) half += x; if (x > step) over++; if (x > worst) { worst = x; wx = n; }
 		due += step;
 		if (arg[A_FAST] || fast) { due = tick(); skip = 0; }
 		else {
@@ -228,6 +249,7 @@ static int run(const char *path, int want, ULONG limit)
 	t = tick() - t0;
 	close_display(); flash_save(path);
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
+	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10); }
 	return 0;
 }
 
@@ -247,7 +269,7 @@ int main(int argc, char **argv)
 	if (argc && !(rd = ReadArgs((STRPTR)TEMPLATE, arg, NULL))) { PrintFault(IoErr(), (STRPTR)NAME); return 20; }
 	if (OpenDevice((STRPTR)"timer.device", UNIT_ECLOCK, (struct IORequest *)&treq, 0)) return 20;
 	TimerBase = treq.tr_node.io_Device; LowLevelBase = OpenLibrary((STRPTR)"lowlevel.library", 40);
-	want = arg[A_AGA] ? 1 : arg[A_RTG] ? 2 : 0; if (arg[A_JOY1]) port = 1;
+	want = arg[A_AGA] ? 1 : arg[A_RTG] ? 2 : 0; if (arg[A_JOY1]) port = 1; showcpu = arg[A_CPU] != 0;
 	if (arg[A_FILE]) rc = run((char *)arg[A_FILE], want, arg[A_FRAMES] ? *(LONG *)arg[A_FRAMES] : 0);
 	else while (ask(path, sizeof path)) run(path, want, 0);
 	if (AslBase) CloseLibrary(AslBase);

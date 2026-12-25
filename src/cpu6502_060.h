@@ -29,7 +29,7 @@ struct cpu6502 {
 	unsigned int pcmap[8];  /* where to run code from */
 	unsigned char io;       /* writes to $D000-$DFFF are I/O */
 	unsigned char noint;    /* internal */
-	unsigned char brtk, intf; /* how the last run ended; the caller clears them */
+	unsigned char brtk, intf, idcnt; /* how the last run ended; the caller clears them */
 };
 
 /* Runs until cycles <= 0. The overshoot stays in cycles: add the next slice. */
