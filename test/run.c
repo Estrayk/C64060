@@ -37,11 +37,11 @@ int main(int c, char **v)
 	C.v.show = c > 2 && strcmp(v[3], "-") ? show : 0;
 	C.testing = !getenv("NOTEST"); C.single = !getenv("BATCH");
 	boot();
-	if (c > 4 && !strcmp(v[2], "bench")) { int i, n = atoi(v[4]); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); memset(C.v.solid, 255, sizeof C.v.solid);
+	if (c > 4 && !strcmp(v[2], "bench")) { int i, n = atoi(v[4]); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); }
 		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; scenes(); bench_frame(); memset(changed, 0, sizeof changed); }
 		printf("%u slow of %u\n", C.v.slow, C.v.frames * 312); return 0; }
 	if (c > 7 && !strcmp(v[2], "film")) {   /* film prg from to out always: the shadow of each frame, as on the Amiga */
-		int i, a = atoi(v[4]), n = atoi(v[5]); FILE *f = fopen(v[6], "wb"); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); memset(C.v.solid, 255, sizeof C.v.solid); C.v.always = atoi(v[7]); C.single = getenv("BATCH") == 0;
+		int i, a = atoi(v[4]), n = atoi(v[5]); FILE *f = fopen(v[6], "wb"); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } C.v.always = atoi(v[7]); C.single = getenv("BATCH") == 0;
 		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; if (getenv("NOKEYS")) { C.joy1 = C.joy2 = 255; C.keys[7] = 0; } else if (i > 1500 && i / 40 % 5 < 4) C.joy2 &= ~(1 << i / 40 % 5); if (getenv("TRACE") && i >= a) { int q, z; u32 h; for (q = 0; q < 312; q++) { c64_line(); for (z = h = 0; z < 16384; z++) h = h * 31 + ((u32 *)C.ram)[z]; printf("%d.%d clk %u pc %04x a %02x x %02x y %02x cia %d irq %02x ss %02x sb %02x ram %08x\n", i, C.v.raster, C.clk, C.cpu.pc, C.cpu.a, C.cpu.x, C.cpu.y, C.c1.t[0].cnt, C.v.irq, C.v.coll_ss, C.v.coll_sb, h); } } else { clock_t t0 = clock(); u32 k0 = C.clk; bench_frame(); if (getenv("SLOWF") && clock() - t0 > 60000) printf("frame %d: %d ms, %u cycles, pc %04x\n", i, (int)((clock() - t0) / 1000), C.clk - k0, C.cpu.pc); } send(); if (i >= a) fwrite(screen, 1, sizeof screen, f); }
 		fclose(f); return 0; }
 	if (c > 2 && !strcmp(v[2], "games")) {  /* names on stdin; pictures in v[3] every 8 seconds, with some keys now and then */
@@ -52,7 +52,7 @@ int main(int c, char **v)
 				for (s = 1; s <= 200; s++) {    /* fifths of a second */
 					C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8);
 					if (s > 15 && s % 10 == 0) switch (s / 10 % 6) { case 0: C.keys[7] = 16; break; case 1: C.joy2 = 0xef; break; case 2: C.joy1 = 0xef; break; case 3: C.keys[0] = 16; break; case 4: C.keys[4] = 128; break; case 5: C.keys[0] = 2; break; }
-					if (s % 40 == 0) { C.v.show = show; memset(pic, 0, sizeof pic); memset(C.v.solid, 255, sizeof C.v.solid); }
+					if (s % 40 == 0) { C.v.show = show; memset(pic, 0, sizeof pic); { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } }
 					while ((s32)(b0 + s * 197000 - C.clk) > 0) c64_line();
 					if (getenv("SPRDBG") && s == 80) { int q; for (q = 0; q < 47; q++) fprintf(stderr, "%02x ", C.v.r[q]); fprintf(stderr, "disp %02x dma %02x\n", C.v.disp, C.v.dma); { int m = (~(C.c2.pra | ~C.c2.ddra) & 3) << 14, sc = m | (C.v.r[0x18] & 0xf0) << 6; for (q = 0; q < 8; q++) { int a = m | C.ram[sc + 0x3f8 + q] << 6, w; fprintf(stderr, "%d ptr %04x:", q, a); for (w = 0; w < 63; w++) fprintf(stderr, "%02x", C.ram[a + w]); fprintf(stderr, "\n"); } } }
 					if (s % 40 == 0) { FILE *f; sprintf(b, "%s/%02d_%d.pgm", v[3], id, s / 40); f = fopen(b, "wb"); fprintf(f, "P5 504 312 255\n"); fwrite(pic, 1, 504 * 312, f); fclose(f); C.v.show = 0; }

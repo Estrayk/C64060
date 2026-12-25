@@ -29,8 +29,10 @@ struct vic {
 	int bafrom;
 	u8 bpx[384]; u8 ysel[256], ylin[256]; u8 solid[LINES], ends, always, mok, hard;     /* hard: the log has something that vicfast.asm can not do */
 	void *wl;
-	/* vlut.asm: 0 = no, 1 = characters, 2 = with multicolour */
-	int lutmode, lutkey, lutn, flatch, fmode, (*lut)[2]; u32 *fcells; struct { u32 *cells; const u8 *font; u32 *dst; u16 *changed; u32 scroll, bg; } lv; u8 hot[LINES];
+	/* vlut.asm: 0 = no, 1 = characters, 2 = with multicolour, 3 and 4 with the other table */
+	int lutmode, lutkey[2], lutlast, lutn, lutcool, flatch, fmode; u32 (*lut)[2]; u32 *fcells; struct { u32 *cells; const u8 *font; u32 *dst; u16 *changed; u32 scroll, bg; } lv; u8 hot[LINES];
+	/* What was drawn on each line: a sum of all that makes its picture, or 0 */
+	const u8 *sigbase; int keybad; u32 rowsig, regkey, linesig[LINES], seen[LINES];
 	/* ready for vicfast.asm: they are good until a register is different */
 	u8 kind[LINES];         /* not 0: something is special on that line */
 	const u8 *fontbase, *bmpbase, *sprbase; u32 *lbuf, *fg, *spm; void *vl; u32 bord; int xs, wide, vcmax; const u8 *idleptr, *idle8, *idle320; int idleval;
@@ -67,7 +69,7 @@ u32  c64_lines(void); u32 c64_time(void);            /* of the access in progres
 void c64_resched(void); void c64_irqsched(void);
 void cia_reset(struct cia *c); void cia_sync(struct cia *c, u32 t);
 int  cia_read(struct cia *c, int r, u32 t); void cia_write(struct cia *c, int r, int v, u32 t); u32 cia_next(struct cia *c);
-void vic_sync(u32 t); void vic_sync_c(u32 t); void vic_halt(u32 s, u32 e); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
+void vic_sync(u32 t); void vic_sync_c(u32 t); void vic_halt(u32 s, u32 e); void vic_rowsum(void); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
 void bank(void);
 int  cart_load(const u8 *d, u32 size); void cart_free(void); void cart_reset(void); void cart_map(int p);
 void cart_write(int a, int v); int cart_read(int a); void cart_flash(int a, int v); int c64_read(int a); void c64_write(int a, int v); int c64_rd(int a); void c64_wr(int a, int v); int cart_id(int a); u8 *cart_data(int chip, int bank);

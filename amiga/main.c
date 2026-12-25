@@ -147,7 +147,7 @@ static void input(void)
 			if (d && k == 0x59) quit = 1;
 			if (d && k == 0x58) port = 3 - port;
 			if (d && k == 0x5b) fast = !fast;
-			if (d && k == 0x5a) { showcpu = !showcpu; metered = 0; memset(C.v.solid, 255, sizeof C.v.solid); }
+			if (d && k == 0x5a) { showcpu = !showcpu; metered = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } }
 		} else if (cl == IDCMP_INACTIVEWINDOW) { paused = 1; memset(down, 0, 128); }
 		else { paused = 0; memset(dirty, 255, sizeof dirty); }
 	}
@@ -221,7 +221,7 @@ static int run(const char *path, int want, ULONG limit)
 	if (!open_display(want)) { close_display(); fail("Can't open the screen."); return 20; }
 	memset(sb, 0, sizeof sb); memset(sn, 0, sizeof sn); C.v.shadow = shadow[0]; C.v.changed = dirty; C.v.top = top; C.v.height = height;
 	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
-	C.v.slow = 0; memset(C.v.solid, 255, sizeof C.v.solid); t0 = due = tick();
+	C.v.slow = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } t0 = due = tick();
 	while (!quit) {
 		ULONG x;
 		input();

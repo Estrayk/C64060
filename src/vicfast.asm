@@ -8,7 +8,8 @@
 	xdef	_v_sprites
 	xdef	_c64_read
 	xdef	_c64_write
-	xref	_c64_rd,_c64_wr,_vic_idle,_vic_flatch,_vic_lut,_v_lutN,_v_lutS,_v_lutC,_v_lutT
+	xdef	_vic_rowsum
+	xref	_c64_rd,_c64_wr,_vic_idle,_vic_flatch,_vic_key,_vic_lut,_v_lutN,_v_lutS,_v_lutC,_v_lutT
 	xref	_C,_vic_sync_c,_vic_halt_c,_vic_fastline,_vic_setup,_vic_latch
 	xref	_vic_sprsetup,_vic_touch,_vic_hit,_vic_raise,_v_line,_v_sprite,_v_diff
 	include	"offs.i"
@@ -234,6 +235,66 @@ wrc:	jmp	_c64_wr
 
 cline:	jmp	_vic_fastline
 
+; A sum of all that a row of characters shows: if it is the same as the last
+; time, its lines are not drawn again
+	cnop	0,16
+_vic_rowsum:			; for vic.c
+	movem.l	d2-d5/a5,-(sp)
+	lea	_C,a5
+	move.l	VVCBASE(a5),d5
+	bsr.b	rowsum
+	movem.l	(sp)+,d2-d5/a5
+	rts
+	cnop	0,16
+rowsum:
+	lea	VCBUF(a5),a0		; the 40 characters and their colours
+	moveq	#9,d1
+	move.l	d5,d0
+rs1:	rol.l	#5,d0
+	add.l	(a0)+,d0
+	rol.l	#7,d0
+	add.l	(a0)+,d0
+	subq.l	#1,d1
+	bpl.b	rs1
+	move.l	d0,d3
+	btst	#5,VLR+$11(a5)
+	bne.b	rs5
+	lea	VCBUF(a5),a0
+	move.l	VFONTBASE(a5),a1
+	moveq	#19,d1
+	moveq	#0,d2
+	moveq	#0,d4
+rs2:	move.b	(a0)+,d2
+	move.b	(a0)+,d4
+	rol.l	#3,d0
+	add.l	(a1,d2.l*8),d0
+	rol.l	#7,d3
+	add.l	4(a1,d2.l*8),d3
+	rol.l	#3,d0
+	add.l	(a1,d4.l*8),d0
+	rol.l	#7,d3
+	add.l	4(a1,d4.l*8),d3
+	subq.l	#1,d1
+	bpl.b	rs2
+	bra.b	rs9
+rs5:	move.l	VBMPBASE(a5),a1
+	moveq	#19,d1
+	lea	(a1,d5.l*8),a1
+rs6:	rol.l	#3,d0
+	add.l	(a1)+,d0
+	rol.l	#7,d3
+	add.l	(a1)+,d3
+	rol.l	#3,d0
+	add.l	(a1)+,d0
+	rol.l	#7,d3
+	add.l	(a1)+,d3
+	subq.l	#1,d1
+	bpl.b	rs6
+rs9:	rol.l	#3,d3
+	eor.l	d3,d0
+	move.l	d0,VROWSIG(a5)
+	rts
+
 ; One line, from cycle 2 on -> d0 = 0 if it could not
 ; a5 = struct c64, d7 = raster, d6 = bad line
 	cnop	0,16
@@ -242,17 +303,17 @@ line:	move.l	VRASTER(a5),d7
 	or.b	VALWAYS(a5),d0
 	or.b	(VKIND,a5,d7.l),d0
 	or.b	VHARD(a5),d0
-	bne.b	cline
+	bne.w	cline
 	tst.b	VMBORDER(a5)
-	beq.b	cline
+	beq.w	cline
 	tst.l	VNLOG(a5)
 	beq.b	ln1
 	tst.b	VBORDER(a5)		; some colours were written
-	bne.b	cline
+	bne.w	cline
 	tst.l	VWIDE(a5)
-	beq.b	cline
+	beq.w	cline
 	tst.l	VSHOW(a5)
-	beq.b	cline
+	beq.w	cline
 ln1:
 	moveq	#0,d6
 	moveq	#-$30,d0
@@ -271,7 +332,7 @@ ln2:	tst.b	VBORDER(a5)
 	beq.b	ln3
 	bra.b	ln4
 ln3:	cmp.l	VVCMAX(a5),d5
-	bgt.b	cline
+	bgt.w	cline
 ln4:	move.l	d6,VBAD(a5)
 	move.l	d5,VVC(a5)
 	moveq	#0,d0
@@ -287,7 +348,7 @@ ln5:	tst.l	d6
 	move.l	d0,VLATCH(a5)
 	move.l	d0,VFLATCH(a5)
 	tst.b	VMOK(a5)
-	bne.b	ln6
+	bne.w	ln5s
 	; the characters: sprbase is 1016 bytes after the screen
 	move.l	VSPRBASE(a5),a0
 	lea	VCBUF(a5),a1
@@ -305,6 +366,7 @@ cp2:	move.l	(a0)+,(a1)+
 	move.l	(a0)+,(a1)+
 	subq.l	#1,d1
 	bpl.b	cp2
+ln5s:	bsr.w	rowsum
 ; cycle 16: the counters of the sprites
 ln6:	moveq	#0,d3
 	move.b	VDMA(a5),d3
@@ -351,6 +413,30 @@ dr0:	tst.l	VSHOW(a5)
 dr00:
 	tst.b	VBORDER(a5)
 	bne.w	border0
+	lea	(VLINESIG,a5,d7.l*4),a3
+	moveq	#0,d3
+	tst.l	VDISPLAY(a5)
+	beq.b	sg2
+	tst.b	VDISP(a5)
+	bne.b	sg2
+	tst.l	VNLOG(a5)
+	bne.b	sg2
+	tst.l	VKEYBAD(a5)
+	beq.b	sg1
+	jsr	_vic_key
+sg1:	move.l	VRC(a5),d3
+	ror.l	#4,d3
+	move.l	VROWSIG(a5),d0
+	eor.l	d0,d3
+	add.l	VREGKEY(a5),d3
+	cmp.l	(a3),d3
+	beq.w	post			; it is there already
+	lea	(VSEEN,a5,d7.l*4),a2	; the letters may be changing right now: only if
+	cmp.l	(a2),d3			; it was the same in the last frame too
+	beq.b	sg2
+	move.l	d3,(a2)
+	moveq	#0,d3
+sg2:	move.l	d3,(a3)
 	tst.l	VDISPLAY(a5)
 	bne.b	dr0b
 	move.l	VIDLEPTR(a5),a0		; idle: the same byte all along the line
@@ -524,6 +610,7 @@ ml3:	subq.l	#1,d1
 	bra.w	dr1c
 ; and after the line: what was written is there now.
 uselog:	move.l	VNLOG(a5),d1
+	move.l	d1,VKEYBAD(a5)
 	lea	VLOG(a5),a0
 	lea	VLR(a5),a1
 	moveq	#0,d2
