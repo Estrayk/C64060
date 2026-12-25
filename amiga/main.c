@@ -349,9 +349,11 @@ static int ask(char *path, int size, int disks)
 	return r;
 }
 
+int hot_align(void);
 int main(int argc, char **argv)
 {
 	static char path[512]; struct RDArgs *rd = 0; int rc = 0, want;
+	hot_align();
 	if (argc && !(rd = ReadArgs((STRPTR)TEMPLATE, arg, NULL))) { PrintFault(IoErr(), (STRPTR)NAME); return 20; }
 	if (OpenDevice((STRPTR)"timer.device", UNIT_ECLOCK, (struct IORequest *)&treq, 0)) return 20;
 	TimerBase = treq.tr_node.io_Device; LowLevelBase = OpenLibrary((STRPTR)"lowlevel.library", 40);
