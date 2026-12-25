@@ -131,15 +131,17 @@ static void rows(void)          /* cycle 58 */
 static void hborder(int a, int b, int col) { for (; a < b && a & 7; a++) lbuf[a >> 3] = (lbuf[a >> 3] & ~(0xf0000000U >> 4 * (a & 7))) | (rep[col] & (0xf0000000U >> 4 * (a & 7))); for (; a + 8 <= b; a += 8) lbuf[a >> 3] = rep[col]; for (; a < b; a++) lbuf[a >> 3] = (lbuf[a >> 3] & ~(0xf0000000U >> 4 * (a & 7))) | (rep[col] & (0xf0000000U >> 4 * (a & 7))); }
 
 /*---------------------------------------------------------------- one cycle */
+/* Sprites 3-7 are read in cycles 1-10 of the next line, but the program can not do anything in between */
+static void next37(void) { VP; int i; if (V.dma >> 3) for (i = 3; i < 8; i++) if (V.dma >> i & 1) fetch(i); }
 static void cycle1(void)
 { VP;
 	if (V.raster == LINES - 1) { V.raster = 0; V.vcbase = 0; V.den = 0; V.frames++; } else V.raster++;
 	if (V.raster) rastercheck(V.t);
-	V.t0 = V.t; V.t++; V.cyc = 2;
+	V.t0 = V.t; V.t++; V.cyc = 2; V.mok = 0;
 }
 static void cycle(void)
 { VP;
-	int c = V.cyc, n; static u8 px[48 * 8 + 16], fp[48 * 8 + 16];
+	int c = V.cyc, n; static u8 px[48 * 8 + 16], fp[48 * 8 + 16], sd[8][3];
 	if (c == 1) { cycle1(); return; }
 	apply(c);
 	if (c == 2) { if (!V.raster) rastercheck(V.t); memset(fp, 0, sizeof fp); }
@@ -188,33 +190,34 @@ static void cycle(void)
 	if (c == 58) { sprites58(); rows(); }
 	if (c == 61) {          /* everything on this line is known; what is written from cycle 57 on does not count for the sprites */
 		int i; for (n = 0; n < 48; n++) { u32 a = 0, f = 0; for (i = 0; i < 8; i++) { a = a << 4 | px[n * 8 + i]; f = f << 4 | (fp[n * 8 + i] ? 15 : 0); } lbuf[n] = a; fg[n] = f; }
-		{ u8 xs = R[0x16]; u8 d = V.disp; R[0x16] &= ~7; V.disp = V.disp57; sprites(); V.disp = d; R[0x16] = xs; }
+		{ u8 xs = R[0x16]; u8 d = V.disp; R[0x16] &= ~7; u8 nx[8][3]; memcpy(nx, V.sdat, sizeof nx); memcpy(V.sdat, sd, sizeof nx); V.disp = V.disp57; sprites(); V.disp = d; memcpy(V.sdat, nx, sizeof nx); R[0x16] = xs; }
 		for (n = 0; n < 384; n++) if (V.bpx[n] != 255) { int s = 4 * (7 - (n & 7)); lbuf[n >> 3] = (lbuf[n >> 3] & ~(15U << s)) | (u32)V.bpx[n] << s; }
 		if (V.show) { V.solid[V.raster] = 255; V.show(V.raster, lbuf); }
 	}
-	if (c == 57) V.disp57 = V.disp;
-	if (c == 58 || c == 60 || c == 62) fetch((c - 58) >> 1); else if (c <= 9 && (c & 1)) fetch((c + 5) >> 1); else if (c == 2) { /* cycle 1 is done before */ fetch(3); }
+	if (c == 57) { V.disp57 = V.disp; memcpy(sd, V.sdat, sizeof sd); }     /* 0 and 1 are read for the next line before this one is drawn */
+	if (c == 58 || c == 60 || c == 62) fetch((c - 58) >> 1); 
 	V.t++;
-	if (++V.cyc > 63) { apply(64); V.cyc = 1; V.nlog = V.done = 0; V.exact = 0; V.dirty = 1; }
+	if (++V.cyc > 63) { apply(64); next37(); V.cyc = 1; V.nlog = V.done = 0; V.exact = 0; V.dirty = 1; }
 }
+
+static void matrix(void) { VP; const u8 *p = vptr((R[0x18] & 0xf0) << 6 | V.vcbase), *k = C.colram + V.vcbase; memcpy(V.cbuf, p, 40); memcpy(V.kbuf, k, 40); }
 
 /*---------------------------------------------------------------- one line */
 /* What is left of the line after cycle 1. 0: it has to be done with cycle() */
 static int fastline(void)
 { VP;
 	int i, n = 0, vis, wide, drawn = 0; u32 c;
-	if (V.exact || V.mborder == 0 || (V.nlog > V.done && V.log[V.nlog - 1].cyc > 200)) return 0;
+	if (V.exact || V.always || V.mborder == 0 || (V.nlog > V.done && V.log[V.nlog - 1].cyc > 200)) return 0;
 	if (V.nlog) { apply(2); if (V.done) V.dirty = 1; }
 	if (V.vcbase > 960 && (V.display || isbadline())) return 0;
 	if ((!(R[0x18] & 8) && (R[0x11] & 0x20) && !(V.lbank & 0x4000) && V.vcbase >= 0x200 - 40)) return 0;     /* the bitmap goes into the character ROM */
 	if (!V.raster) rastercheck(V.t0 + 1);
 	if (V.raster == 0x30 && (R[0x11] & 0x10)) V.den = 1;
 	V.bad = isbadline(); if (V.bad) V.display = 1;
-	if (V.dma >> 3) for (i = 3; i < 8; i++) fetch(i);
 	V.vc = V.vcbase; if (V.bad) V.rc = 0;
 	if (V.bad) {
-		const u8 *p = vptr((R[0x18] & 0xf0) << 6 | V.vc), *k = C.colram + V.vc;
-		memcpy(V.cbuf, p, 40); memcpy(V.kbuf, k, 40); V.latch = 1;
+		if (!V.mok) matrix();
+		V.latch = 1;
 	}
 	if (V.dma) sprites16();
 	/* v_line() draws the 48 cells of cycles 13 to 60; it counts one less */
@@ -270,8 +273,27 @@ static int fastline(void)
 	rows();
 	if (V.dma & 7) { fetch(0); if (V.nlog) apply(60); fetch(1); if (V.nlog) apply(62); fetch(2); }
 	if (V.nlog) { apply(64); V.nlog = V.done = 0; }
-	vertical(); V.bafrom = 99; V.t = V.t0 + 63; V.cyc = 1;
+	vertical(); next37(); V.bafrom = 99; V.t = V.t0 + 63; V.cyc = 1;
 	return 1;
+}
+
+/* The VIC stops the program from s to e. What it reads in that time has to be
+ * read now: the opcode that waits may write there when it goes on */
+void vic_halt(u32 s, u32 e)
+{ VP;
+	int i, x = e - V.t0;
+	if (V.cyc == 1 || (s32)(s - V.t0) >= 74 || x < 12) return;
+	if (V.cyc == 2 && !V.exact && !V.always) {
+		if (x <= 54) {          /* only the characters of a bad line */
+			if (V.vcbase > 960 || !isbadline()) return;
+			for (i = V.done; i < V.nlog; i++) if (V.log[i].reg == 0x18 || V.log[i].reg == 0x11 || V.log[i].reg == BANK) return;
+			matrix(); V.mok = 1; return;
+		}
+		if (V.raster || V.zero) { V.zero = 0; if (fastline()) return; }         /* sprites: all the line */
+		V.exact = 1;
+	}
+	V.exact = 1; while (V.cyc != 1 && (s32)(e - V.t) > 0) cycle();
+	if (V.cyc == 1) V.slow++;
 }
 
 void vic_sync(u32 t)
@@ -317,6 +339,10 @@ int vic_read(int r, u32 t)
 static void logwrite(int r, int v, u32 t)
 { VP;
 	vic_sync(t + 1);
+	if (V.cyc == 1) {       /* the line is done, but for the last cycles: it is for the next one */
+		if (r == BANK) V.lbank = v << 14; else { if (r < 16 && r & 1) { V.ylin[R[r]] &= ~(1 << (r >> 1)); V.ylin[v] |= 1 << (r >> 1); } else if (r == 0x17) V.expf |= ~v & R[0x17]; R[r] = v; }
+		V.dirty = 1; return;
+	}
 	if (V.nlog == 64) { apply(V.log[63].cyc + 1); V.nlog = V.done = 0; V.dirty = 1; V.exact = 1; }
 	V.log[V.nlog].cyc = t - V.t0 + 1; V.log[V.nlog].reg = r; V.log[V.nlog++].val = v;
 }

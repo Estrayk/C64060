@@ -112,6 +112,8 @@ static void tables(void)
 		if ((i & 0xe0) == 0x80) { if (lo == 1 || (lo >= 4 && lo <= 7) || (lo >= 0x0c && lo <= 0x0f) || lo == 0x11 || lo == 3 || (lo >= 0x13 && lo <= 0x17) || lo == 0x19 || lo == 0x1b || lo >= 0x1c) w = 1; }
 		else if ((i & 0xe0) != 0xa0) { if ((lo & 3) == 3 && lo != 0x0b) w = 2; if ((i & 7) == 6 && lo != 0x1a) w = 2; }
 		if (i == 0x48 || i == 0x08) w = 1;
+		{ static const u8 st[32] = { 0,5,0,5,2,2,2,2,0,0,0,0,3,3,3,3,0,5,0,5,3,3,3,3,0,4,0,4,4,4,4,4 }, rm[32] = { 0,0,0,6,0,0,3,3,0,0,0,0,0,0,4,4,0,0,0,6,0,0,4,4,0,0,0,5,0,0,5,5 };
+		  C.wreads[i] = i == 0 || i == 0x48 || i == 0x08 ? 2 : i == 0x20 ? 3 : !w ? 0 : (i & 0xe0) == 0x80 ? st[lo] : rm[lo]; if (w && !C.wreads[i]) C.wreads[i] = 2; }
 		C.wmask[i][0] = i == 0 ? 0x1c : i == 0x20 ? 6 : (1 << w) - 1; C.wmask[i][1] = w == 2 ? 2 : 0;
 	}
 }
@@ -159,11 +161,13 @@ u32 c64_lines(void)
 /* One opcode, that may be stopped by the VIC: reads wait, up to three writes do not */
 static void step(void)
 {
-	int op = peek(C.cpu.pc), r, intr = C.cpu.nmi || (C.cpu.irq && (C.cpu.noint == 2 || (!(C.cpu.p & 4) && !C.cpu.noint)));
+	int d, pre, op = peek(C.cpu.pc), r, intr = C.cpu.nmi || (C.cpu.irq && (C.cpu.noint == 2 || (!(C.cpu.p & 4) && !C.cpu.noint)));
 	st_mask = intr ? 0x1c : C.wmask[op][0]; st_left = intr ? 0 : C.wmask[op][1];
+	d = C.bs - C.clk; pre = (intr ? 2 : C.wreads[op]) > d; if (pre) vic_halt(C.bs, C.be);
 	C.stepping = 1; C.st_from = C.bs;
 	run(1); C.stepping = 0;
-	if ((r = C.clk - C.bs) > 0) C.clk = stretch(r, 0, 1);
+	if ((r = C.clk - C.bs) > 0 && !pre) vic_halt(C.bs, C.be);
+	if (r > 0) C.clk = stretch(r, 0, 1);
 }
 
 /* The list for this line is good until the next one, or until a write to the
@@ -194,7 +198,7 @@ void c64_line(void)
 		if ((s32)(n - t) > 0) n = t;
 		if (C.cpu.halt) { C.clk = n; continue; }
 		d = C.bs - C.clk;
-		if (d <= 0) { stolen(C.clk, C.be); C.clk = C.be; continue; }    /* between two opcodes */
+		if (d <= 0) { vic_halt(C.clk, C.be); stolen(C.clk, C.be); C.clk = C.be; continue; }    /* between two opcodes */
 		if (d <= 7) { step(); continue; }
 		if ((s32)(n - C.clk) > d - 7) n = C.clk + d - 7;
 		d = n - C.clk; if (d < 1) d = 1; run(d);

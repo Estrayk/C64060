@@ -1,6 +1,6 @@
 ; sched.asm - time and the bus: who runs, and for how long. c64.c has the same in C (CSCHED)
 	xdef	_c64_line
-	xref	_C,_vic_sync,_c64_lines,_cpu6502_run
+	xref	_vic_halt,_C,_vic_sync,_c64_lines,_cpu6502_run
 	include	"offs.i"
 LCYC	equ	63
 LINES	equ	312
@@ -83,7 +83,11 @@ done:	move.l	d6,-(sp)
 	rts
 halted:	add.l	d3,d6
 	bra.b	next
-taken:	move.l	NST(a5),d0		; between two opcodes
+taken:	move.l	4(a4),-(sp)		; between two opcodes
+	move.l	d6,-(sp)
+	jsr	_vic_halt
+	addq.l	#8,sp
+	move.l	NST(a5),d0
 	move.l	d6,(ST,a5,d0.l*8)
 	move.l	4(a4),d6
 	move.l	d6,(ST+4,a5,d0.l*8)
@@ -135,12 +139,19 @@ st2:	move.b	(a0,d0.l),d1
 	move.b	(WMASK,a5,d1.l*2),d3
 	moveq	#0,d2
 	move.b	(WMASK+1,a5,d1.l*2),d2
+	move.b	(WREADS,a5,d1.l),d1
 	bra.b	st3
 stint:	moveq	#$1c,d3
 	moveq	#0,d2
+	moveq	#2,d1
 st3:	move.l	d3,STMASK(a5)
-	moveq	#1,d0
+	add.l	d6,d1
 	move.l	d2,STLEFT(a5)
+	sub.l	(a4),d1			; if it has to wait before it writes, the VIC reads first
+	ble.b	st4
+	moveq	#2,d5
+	bsr.w	halt
+st4:	moveq	#1,d0
 	move.l	(a4),STFROM(a5)
 	move.l	d0,STEPPING(a5)
 	add.l	d0,d6
@@ -157,6 +168,13 @@ st3:	move.l	d3,STMASK(a5)
 	move.l	d6,d1
 	sub.l	d0,d1
 	ble.w	next			; it ended in time
+	subq.l	#2,d5
+	beq.b	st5
+	bsr.w	halt
+	move.l	(a4),d0
+	move.l	d6,d1
+	sub.l	d0,d1
+st5:	moveq	#1,d5
 	subq.l	#1,d1			; d1+1 cycles from there on
 	move.l	STMASK(a5),d2
 	move.l	d0,d6
@@ -209,8 +227,8 @@ sl1:	move.l	d6,d2
 	sub.l	a0,d2
 	move.b	VDMA(a5),d3
 	lea	BL(a5),a4
-	tst.l	d3
 	move.l	a4,a3
+	tst.l	d3
 	beq.b	sl5
 	moveq	#11,d0
 	cmp.l	d0,d2
@@ -327,6 +345,12 @@ le8:	move.l	d7,d0
 	ble.w	good
 	move.l	a0,d7
 	bra.w	good
+
+halt:	move.l	4(a4),-(sp)
+	move.l	(a4),-(sp)
+	jsr	_vic_halt
+	addq.l	#8,sp
+	rts
 
 ; the times of a set of sprites: a1 = table, a2 = the line
 spr:	moveq	#0,d4

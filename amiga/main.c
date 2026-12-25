@@ -28,7 +28,7 @@
 #include "../src/c64.h"
 
 #define NAME "C64060"
-#define VERSION "0.1"
+#define VERSION "0.2"
 static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (25.12.2026)";
 void v_c2p(const u32 *, u32 *, u32 *, u32 *, u32 *, int);
 int v_diff(const u32 *, u32 *);

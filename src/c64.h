@@ -27,7 +27,7 @@ struct vic {
 	u8 cbuf[40], kbuf[40]; u8 irq, vborder, mborder, dma, disp, disp57, expf, coll_ss, coll_sb;
 	u8 mc[8], mcbase[8], sdat[8][3]; int rasterhit; u32 irq_t;
 	int bafrom;
-	u8 bpx[384]; u8 ysel[256], ylin[256]; u8 solid[LINES], ends;  /* ends: sprites in their last line */   /* the sprites that start on each line: for the program, for the line that is drawn */
+	u8 bpx[384]; u8 ysel[256], ylin[256]; u8 solid[LINES], ends, always, mok;  /* ends: sprites in their last line */   /* the sprites that start on each line: for the program, for the line that is drawn */
 	void (*show)(int y, const u32 *cells);  /* 48 cells of 8 pixels, packed; the window is cells 4-43 */
 	u32 frames, slow;
 };
@@ -41,6 +41,7 @@ struct c64 {
 	int single;             /* tests: no more than one line each time */
 	struct { u32 s, e; } bl[12]; int nbl;   /* when the VIC has the bus on this line */
 	int st_mask, st_left;   /* the opcode in progress: which of its cycles write, bit 0 = the last one */
+	u8 wreads[256];         /* the cycles before the first one that writes, or 0 */
 	u8 wmask[256][2], sprbus[256][8];       /* tables: these for each opcode; the bus for each set of sprites */
 	int stepping; u32 st_from;
 	u8 ddr, port, float_; int exitcode, testing; /* -1: running; testing: $D7FF ends it */
@@ -55,5 +56,5 @@ u32  c64_lines(void); u32 c64_time(void);            /* of the access in progres
 void c64_resched(void); void c64_irqsched(void);
 void cia_reset(struct cia *c); void cia_sync(struct cia *c, u32 t);
 int  cia_read(struct cia *c, int r, u32 t); void cia_write(struct cia *c, int r, int v, u32 t); u32 cia_next(struct cia *c);
-void vic_sync(u32 t); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
+void vic_sync(u32 t); void vic_halt(u32 s, u32 e); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
 #endif
