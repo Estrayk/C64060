@@ -27,6 +27,7 @@
 #include <clib/alib_protos.h>
 #include "../src/c64.h"
 #include "sound.h"
+#include "soft.h"
 
 #include "ui.h"
 static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (26.12.2026)"; unsigned long __stack = 65536;
@@ -35,8 +36,8 @@ int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
 static ULONG tick(void) { struct EClockVal e; efreq = ReadEClock(&e); return e.ev_lo; }
@@ -301,7 +302,7 @@ static int run(const char *path, int want, ULONG limit)
 	memset(sb, 0, sizeof sb); memset(sn, 0, sizeof sn); memset(ss, 0, sizeof ss); C.v.shadow = shadow[0]; C.v.changed = dirty; C.v.top = top; C.v.height = height;
 	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
 	C.v.slow = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } t0 = due = mt = tick();
-	if (cfg.sound) { snd_volume = cfg.volume; if (snd_open(efreq, cfg.sid8580)) snd_start(); else if (!limit) message("NO SOUND: I NEED A TRINITY"); }
+	if (cfg.sound) { snd_volume = cfg.volume; if (snd_open(efreq, cfg.sid8580, cfg.sound)) snd_start(); else if (!limit) message(cfg.sound == SND_TRINITY ? "NO SOUND: I NEED A TRINITY" : cfg.sound == SND_AHI ? "NO SOUND: CAN'T OPEN AHI" : "NO SOUND: PAULA IS IN USE"); }
 	while (!quit) {
 		ULONG x;
 		input();
@@ -333,7 +334,8 @@ static int run(const char *path, int want, ULONG limit)
 	close_display(); flash_save(path); disk_out();
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
-	if (limit) printf("  sound: %u writes, %u interrupts, %u late, %u frames of voices, %u gaps\n", snd_events, snd_ints, snd_late, snd_digi, snd_gaps);
+	if (limit && cfg.sound > 1) printf("  SID by software: %lu.%02lu%%, %lu blocks, %lu gaps, %lu drops\n", soft_time / (n * step / 100), soft_time / (n * step / 10000) % 100, soft_blocks, soft_gaps, soft_drops);
+	else if (limit) printf("  sound: %u writes, %u interrupts, %u late, %u frames of voices, %u gaps\n", snd_events, snd_ints, snd_late, snd_digi, snd_gaps);
 	if (limit) { printf("  each second (* 1541):"); for (i = 0; i < nsec; i++) printf(" %d%s", sec[i] & 0x7fff, sec[i] & 0x8000 ? "*" : ""); printf("\n"); }
 	return 0;
 }
@@ -364,7 +366,9 @@ int main(int argc, char **argv)
 	if (arg[A_RTG]) cfg.display = D_RTG;
 	if (arg[A_JOY1]) cfg.port = 1;
 	if (arg[A_TRUE]) cfg.drive = 1;
-	if (arg[A_NOSOUND]) cfg.sound = 0;
+	if (arg[A_NOSOUND]) cfg.sound = SND_OFF;
+	if (arg[A_PAULA]) cfg.sound = SND_PAULA;
+	if (arg[A_AHI]) cfg.sound = SND_AHI;
 	if (arg[A_8580]) cfg.sid8580 = 1;
 	if (arg[A_VOLUME]) { LONG v = *(LONG *)arg[A_VOLUME]; cfg.volume = v < 0 ? 0 : v > 15 ? 15 : v; }
 	if (arg[A_FILE]) { strncpy(path, (char *)arg[A_FILE], sizeof path - 1); direct = 1; }

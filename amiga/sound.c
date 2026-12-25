@@ -20,11 +20,12 @@
 #include <clib/alib_protos.h>
 #include "../src/c64.h"
 #include "sound.h"
+#include "soft.h"
 extern struct Device *TimerBase;
 
 struct tcore { UBYTE info[48]; volatile ULONG *regs; };
 static struct Library *TntBase; static struct tcore *core;
-static struct MsgPort port; static struct Interrupt softint; static struct timerequest req; static int running, model, devopen;
+static struct MsgPort port; static struct Interrupt softint; static struct timerequest req; static int running, model, devopen, soft;
 static ULONG freq;                              /* of the E clock */
 static volatile u32 anchor_c, anchor_e;         /* this cycle of the C64 sounds at this time */
 int snd_volume = 15;
@@ -125,6 +126,7 @@ static void vol(u32 t, int v) { v = loud(v); if (v != volwas && vq_head - vq_tai
 void snd_done(u32 c0, u32 c1)
 {
 	int i, m;
+	if (soft) { soft_frame(); return; }
 	if (!running) { volq_n = 0; return; }
 	if (volq_n >= 16 && digi_open()) {      /* it talks: the music stays at the same volume */
 		if (!talking) dc = (volq[0].val & 15) << 8;
@@ -138,8 +140,10 @@ void snd_done(u32 c0, u32 c1)
 	volq_n = 0;
 }
 
-int snd_open(ULONG e, int m)
+int snd_trinity(void) { struct Library *l = OpenLibrary((STRPTR)"trinity.library", 1); if (l) CloseLibrary(l); return l != 0; }
+int snd_open(ULONG e, int m, int how)
 {
+	if (how != SND_TRINITY) return soft = soft_open(how == SND_AHI, m);
 	freq = e; ratio = (u32)((unsigned long long)freq * 65536 / 985248); model = m;
 	if (core) return 1;
 	if (!TntBase && !(TntBase = OpenLibrary((STRPTR)"trinity.library", 1))) return 0;
@@ -158,6 +162,7 @@ void snd_silence(void) { all(0); }
 void snd_start(void)
 {
 	struct EClockVal e;
+	if (soft) { soft_start(); return; }
 	if (!core || running) return;
 	sidq_tail = sidq_head; vq_tail = vq_head; volq_n = 0; volwas = -1; all(1); ReadEClock(&e); anchor_c = C.clk; anchor_e = e.ev_lo + freq / 40;
 	snd_events = snd_ints = snd_late = snd_digi = snd_gaps = 0; running = 1; C.sidon = 1;
@@ -165,6 +170,7 @@ void snd_start(void)
 }
 void snd_stop(void)
 {
+	if (soft) { soft_stop(); return; }
 	C.sidon = 0;
 	if (running) { running = 2; Disable(); running = 0; Enable(); if (!CheckIO((struct IORequest *)&req)) AbortIO((struct IORequest *)&req); { int i; for (i = 0; i < 100 && !CheckIO((struct IORequest *)&req); i++); } }
 	digi_close(); snd_silence();
@@ -175,6 +181,7 @@ void snd_frame(u32 c, u32 e) { if (!running) return; Disable(); anchor_c = c; an
 int snd_read(int r) { int v; if (!core) return 0; Disable(); core->regs[0] = r; v = core->regs[1] & 255; Enable(); return v; }
 void snd_close(void)
 {
+	if (soft) { soft_close(); soft = 0; return; }
 	if (core) { snd_stop(); CloseCore(core); core = 0; }
 	if (devopen) { CloseDevice((struct IORequest *)&req); devopen = 0; }
 	if (TntBase) { CloseLibrary(TntBase); TntBase = 0; }

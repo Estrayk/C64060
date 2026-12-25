@@ -1,5 +1,7 @@
 /* sound.h */
-int  snd_open(unsigned long eclock, int m8580); void snd_close(void);   /* 0 = there is no SID */
+enum { SND_OFF, SND_TRINITY, SND_PAULA, SND_AHI };
+int  snd_open(unsigned long eclock, int m8580, int how); void snd_close(void);   /* 0 = it can't */
+int  snd_trinity(void);          /* is there one? */
 void snd_start(void); void snd_stop(void); void snd_silence(void);
 void snd_frame(unsigned int cycle, unsigned int eclock);
 void snd_done(unsigned int from, unsigned int to);

@@ -15,19 +15,20 @@
 #include <proto/asl.h>
 #include "ui.h"
 #include "games.h"
+#include "sound.h"
 
 extern struct Library *AslBase; struct Library *GadToolsBase;
-struct config cfg = { D_AUTO, 2, 1, 0, 15, 0, 1, "", "" };
+struct config cfg = { D_AUTO, 2, -1, 0, 15, 0, 1, "", "" };
 
 /* ---- the file with the settings ------------------------------------------------ */
 #define PREFS "PROGDIR:" NAME ".prefs"
-static const struct { const char *name; int *v, lo, hi; } item[] = { { "SCREEN", &cfg.display, 0, 2 }, { "PORT", &cfg.port, 1, 2 }, { "SOUND", &cfg.sound, 0, 1 },
+static const struct { const char *name; int *v, lo, hi; } item[] = { { "SCREEN", &cfg.display, 0, 2 }, { "PORT", &cfg.port, 1, 2 }, { "SOUND", &cfg.sound, 0, 3 },
 	{ "SID8580", &cfg.sid8580, 0, 1 }, { "VOLUME", &cfg.volume, 0, 15 }, { "TRUEDRIVE", &cfg.drive, 0, 1 }, { "METER", &cfg.meter, 0, 1 } };
 #define ITEMS (int)(sizeof item / sizeof item[0])
 void ui_load(void)
 {
 	BPTR f = Open((STRPTR)PREFS, MODE_OLDFILE); static char l[420]; int n, i;
-	if (!f) return;
+	if (!f) goto none;
 	while (FGets(f, (STRPTR)l, sizeof l - 1)) {
 		char *v = strchr(l, '='); if (!v) continue;
 		*v++ = 0; v[strcspn(v, "\n")] = 0; n = atoi(v);
@@ -36,6 +37,8 @@ void ui_load(void)
 		if (!strcmp(l, "DRAWER")) strncpy(cfg.drawer, v, sizeof cfg.drawer - 1);
 	}
 	Close(f);
+none:
+	if (cfg.sound < 0) cfg.sound = snd_trinity() ? SND_TRINITY : SND_PAULA;
 }
 static int save(void)
 {
@@ -72,7 +75,7 @@ enum { G_DRAWER = 1, G_ASK, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND, G_SID, 
 /* The games of a drawer on the left, how to play them on the right */
 int ui_choose(void)
 {
-	static const char *disp[] = { "Automatic", "AGA", "RTG (P96)", 0 }, *ports[] = { "Port 2", "Port 1", 0 }, *snd[] = { "Off", "SID of the Trinity", 0 },
+	static const char *disp[] = { "Automatic", "AGA", "RTG (P96)", 0 }, *ports[] = { "Port 2", "Port 1", 0 }, *snd[] = { "Off", "SID of the Trinity", "Paula", "AHI", 0 },
 		*sid[] = { "6581 (old)", "8580 (new)", 0 }, *drv[] = { "When needed", "Always", 0 }, *met[] = { "Hidden", "Shown", 0 };
 	static struct TextAttr topaz = { (STRPTR)"topaz.font", 8, 0, 0 };
 	static char scanned[256], count[40]; static int started;
