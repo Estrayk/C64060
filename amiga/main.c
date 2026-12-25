@@ -121,12 +121,23 @@ static void show_frame(void)
 /* how much of the 68060 it takes and the pictures per second, in the border at
  * the top right; new every second. It goes on the picture of the VIC, that may
  * have painted there again */
-#define MW 10
+#define MW 12           /* the light of the drive, a space and 10 characters */
 static u32 digits[8][MW]; static int metered;
 static void meter(ULONG p, ULONG f)
 {
 	int i, r, k; char b[32]; sprintf(b, "%3lu%% %2luFPS", p > 999 ? 999 : p, f > 99 ? 99 : f); metered = 1;
-	for (r = 0; r < 8; r++) for (i = 0; i < MW; i++) { u32 l = 0; int c = b[i] >= 'A' ? b[i] - 64 : b[i], g = C.chr[c * 8 + r]; for (k = 0; k < 8; k++) l = l << 4 | (g >> (7 - k) & 1); digits[r][i] = l; }
+	for (r = 0; r < 8; r++) for (i = 0; i < 10; i++) { u32 l = 0; int c = b[i] >= 'A' ? b[i] - 64 : b[i], g = C.chr[c * 8 + r]; for (k = 0; k < 8; k++) l = l << 4 | (g >> (7 - k) & 1); digits[r][i + 2] = l; }
+}
+/* the light of the drive: grey, or it blinks in green when it reads or writes */
+static int ledtime;
+static void light(void)
+{
+	static const u32 off[8] = { 0x00bbbb00, 0x0bbbbbb0, 0xbbbbbbbb, 0xbbbbbbbb, 0xbbbbbbbb, 0xbbbbbbbb, 0x0bbbbbb0, 0x00bbbb00 },
+		on[8] = { 0x00555500, 0x05dddd50, 0x5d11ddd5, 0x5d1dddd5, 0x5dddddd5, 0x5dddddd5, 0x05dddd50, 0x00555500 };
+	static u32 was; int r; const u32 *p;
+	if (disk_busy != was) { was = disk_busy; if (!ledtime) ledtime = 47; else if (ledtime < 16) ledtime += 32; }
+	p = ledtime & 8 ? on : off; if (ledtime) ledtime--;
+	for (r = 0; r < 8; r++) digits[r][0] = C.disk.img ? p[r] : 0;
 }
 static void overlay(void)
 {
@@ -138,7 +149,7 @@ static u32 letters[8][40]; static int msglen, msgtime;
 #define REDRAW { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); }
 static void message(const char *t)
 {
-	int i, r, k; for (msglen = 0; t[msglen] && msglen < 29; msglen++);
+	int i, r, k; for (msglen = 0; t[msglen] && msglen < 28; msglen++);
 	for (i = 0; i < msglen; i++) for (r = 0; r < 8; r++) { int c = (unsigned char)t[i], g; u32 l = 0; c = c >= 'a' && c <= 'z' ? c - 96 : c >= 'A' && c <= 'Z' ? c - 64 : c & 63; g = C.chr[c * 8 + r]; for (k = 0; k < 8; k++) l = l << 4 | (g >> (7 - k) & 1); letters[r][i] = l; }
 	msgtime = 250;
 }
@@ -269,7 +280,7 @@ static int run(const char *path, int want, ULONG limit)
 	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
 	C.v.show = 0; quit = paused = fast = 0; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
-	disk_out(); drive_off(); D15.always = 0; cart_free(); msgtime = newdisk = metered = 0;
+	disk_out(); drive_off(); D15.always = 0; cart_free(); msgtime = newdisk = metered = ledtime = 0; memset(digits, 0, sizeof digits);
 	if (isdisk(z) && memcmp(prg, "C64 CART", 8)) {
 		if (!disk_in(path, prg, z)) { fail("This is not a disk image that I know."); return 20; }
 		c64_reset(); for (i = 0; i < 130; i++) frame();
@@ -301,7 +312,7 @@ static int run(const char *path, int want, ULONG limit)
 		x = tick();
 		C.v.show = skip ? 0 : show_line;
 		frame();
-		if (!skip) { md++; if (metered) overlay(); if (msgtime) show_message(); { ULONG w = limit ? tick() : 0; show_frame(); if (limit) { w = tick() - w; sent += w; ss[C.ram[0x2f0] & 15] += w; } } }
+		if (!skip) { md++; if (showcpu) { light(); overlay(); } if (msgtime) show_message(); { ULONG w = limit ? tick() : 0; show_frame(); if (limit) { w = tick() - w; sent += w; ss[C.ram[0x2f0] & 15] += w; } } }
 		x = tick() - x; busy += x; mb += x;
 		mn++;
 		if (tick() - mt >= efreq) { ULONG e = tick() - mt; if (limit && nsec < 128) sec[nsec++] = (mb / (mn * step / 100)) | (D15.awake ? 0x8000 : 0); if (showcpu) meter(mb / (mn * step / 100), (md * efreq + e / 2) / e); mb = mn = md = 0; mt = tick(); }

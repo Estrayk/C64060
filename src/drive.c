@@ -151,7 +151,7 @@ int drive_read(int a)
 	}
 	if (r < 2 && !D.writing) { while ((s32)(t - D.next) >= 0 && D.motor) byte(); if (!r) { if (!D.watch) replan(); D.watch = 60; } }
 	if (r == ORB) { int i = 0x6f | (D.sync ? 0 : 0x80) | ((s32)(D.wptime - D.t) > 0 ? 0 : 0x10); return (D.v2.orb & D.v2.ddrb) | (i & ~D.v2.ddrb); }
-	if (r == ORA || r == ORA2) { if (r == ORA) D.v2.ifr &= ~3; return D.writing ? D.v2.ora : D.latch; }
+	if (r == ORA || r == ORA2) { disk_busy++; if (r == ORA) D.v2.ifr &= ~3; return D.writing ? D.v2.ora : D.latch; }
 	return via_read(&D.v2, r, t);
 }
 void drive_write(int a, int x)
@@ -179,7 +179,7 @@ void drive_write(int a, int x)
 		if ((n ^ o) & 0x64) { D.period = 32 - (n >> 5 & 3) * 2; if (!(n & 4)) D.motor = 0; else if (!D.motor) { D.motor = 1; D.next = t + D.period; } replan(); }
 		return;
 	}
-	if (r == ORA || r == ORA2) { D.v2.ora = x; if (r == ORA) D.v2.ifr &= ~3; return; }
+	if (r == ORA || r == ORA2) { disk_busy++; D.v2.ora = x; if (r == ORA) D.v2.ifr &= ~3; return; }
 	via_write(&D.v2, r, x, t);
 	if (r == PCR) { D.so = (x & 14) == 14; D.writing = (x & 0xe0) == 0xc0; if (D.writing) D.sync = 0; }
 }

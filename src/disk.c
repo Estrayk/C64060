@@ -8,6 +8,7 @@
 #include <string.h>
 #include "c64.h"
 #define D C.disk
+u32 disk_busy;
 enum { T_TALK = 0xed09, T_LISTEN = 0xed0c, T_SECOND = 0xedb9, T_TKSA = 0xedc7, T_CIOUT = 0xeddd, T_UNTLK = 0xedef, T_UNLSN = 0xedfe, T_ACPTR = 0xee13 };
 static const u16 traps[] = { T_TALK, T_LISTEN, T_SECOND, T_TKSA, T_CIOUT, T_UNTLK, T_UNLSN, T_ACPTR };
 
@@ -161,7 +162,7 @@ int disk_real(void)
 	fresh = 1;
 	return 1;
 }
-static void closech(int n) { struct chan *c = &ch[n]; if (c->npath && c->mode == 1) { old = *c; old.type = n; old.buf = 0; fresh = 1; } if (c->mode == 2) { status(0, 0, 0); writefile(c); } if (c->own || c->buf) free(c->buf); memset(c, 0, sizeof *c); }
+static void closech(int n) { struct chan *c = &ch[n]; if (c->npath && c->mode == 1) { old = *c; old.type = n; old.buf = 0; fresh = 1; } if (c->mode == 2) { disk_busy++; status(0, 0, 0); writefile(c); } if (c->own || c->buf) free(c->buf); memset(c, 0, sizeof *c); }
 static void closeall(void) { int i; for (i = 0; i < 15; i++) closech(i); }
 static void number(const u8 **p, const u8 *e, int *v) { while (*p < e && (**p < '0' || **p > '9')) ++*p; *v = 0; while (*p < e && **p >= '0' && **p <= '9') *v = *v * 10 + *(*p)++ - '0'; }
 /* what only a real drive can do; 0 = the disk is not for it */
@@ -187,6 +188,7 @@ static void command(void)
 	if (!ncmd) return;
 	cmd[ncmd] = 0; p = cmd; e = cmd + ncmd; status(0, 0, 0);
 	if (cmd[0] == 'M' && cmd[1] == '-') { if (cmd[2] == 'E' || cmd[2] == 'W') { D.needs++; memcpy(last, cmd + 2, 3); } if (cmd[2] == 'R') { int n = ncmd > 5 ? cmd[5] : 1; if (n > 60) n = 60; memset(st, 0, n); stlen = n; stpos = 0; } return; }
+	disk_busy++;
 	if (cmd[0] == 'U' && (cmd[1] == '1' || cmd[1] == '2' || cmd[1] == 'A' || cmd[1] == 'B')) {
 		u8 *x; p += 2; number(&p, e, &a); number(&p, e, &b); number(&p, e, &t); number(&p, e, &s); a &= 15;
 		if (!(x = sector(t, s))) { status(66, t, s); return; }
@@ -235,7 +237,7 @@ static void open_(int n)
 	if (len == 1 && *p == '*' && lastlen && D.used) { p = lastname; len = lastlen; }
 	if (!(e = find(p, len, type)) && !(e = n ? 0 : find(p, len, 2))) { status(62, 0, 0); return; }
 	for (lastlen = 0; lastlen < 16 && e[5 + lastlen] != 0xa0; lastlen++) lastname[lastlen] = e[5 + lastlen]; D.used = 1;
-	readfile(c, e); c->mode = 1; c->bt = e[3]; c->bs = e[4];
+	disk_busy++; readfile(c, e); c->mode = 1; c->bt = e[3]; c->bs = e[4];
 }
 
 /*---------------------------------------------------------------- the traps */
@@ -244,6 +246,7 @@ static void st90(int v) { ZP[0x90] |= v; }
 /* the byte that it sends now: -1 there is none */
 static int talkbyte(void)
 {
+	if (sa != 15) disk_busy++;
 	struct chan *c = &ch[sa & 15]; int v;
 	if ((sa & 15) == 15) { if (stpos >= stlen) status(0, 0, 0); v = st[stpos++]; if (stpos >= stlen) { st90(0x40); status(0, 0, 0); } return v; }
 	if (c->mode == 3) { v = c->buf[c->pos & 255]; if (c->pos + 1 >= c->len) { st90(0x40); c->pos = 0; } else c->pos++; return v; }

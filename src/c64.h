@@ -74,6 +74,7 @@ struct c64 {
 	u8 nmi; u32 nmi_t; u8 nmi_old;
 	u8 keys[8], joy1, joy2, restore; struct cia c1, c2; struct vic v; u8 sid[32]; u32 rnd;
 };
+extern u32 disk_busy;   /* it counts what is read and written, for a light */
 extern struct c64 C; extern struct drive D15; extern struct buslines C15;
 int  c64_init(const u8 *bas, const u8 *ker, const u8 *chr);
 void c64_reset(void);
