@@ -8,7 +8,7 @@ static void setline(struct cia *c, u32 t) { if (!c->line) { C.evok = 0; c->nxtok
 /* As in Wolfgang Lorenz's model of the chip: the count enable and the load go
  * through a chain of delays. feed: bits 0-3 count, load: bits 0-1. run: it ended
  * in the last cycle */
-static int timer_tick(struct citimer *m, int count, u8 *cr)
+static inline int timer_tick(struct citimer *m, int count, u8 *cr)
 {
 	int under = 0;
 	if (m->feed & 8) m->cnt--;
@@ -60,13 +60,28 @@ static void periods(struct cia *c, u32 t, int i, struct citimer *was, u32 p)
 	c->now += k * p; if (k & 1) m->pb ^= 1;
 }
 
+/* Nothing but counting from the last time to t: programs ask all the time, and
+ * most of the times the answer needs no work */
+static inline int quiet(const struct cia *c, u32 d)
+{
+	const struct citimer *a = &c->t[0], *b = &c->t[1];
+	if (c->icr1 || a->load || b->load || d + 1 >= c->todnext - c->now) return 0;
+	if ((c->cra & 0x21) == 1) { if (a->feed != 15 || d + 1 >= a->cnt) return 0; } else if (a->feed) return 0;
+	if ((c->crb & 0x61) == 1) { if (b->feed != 15 || d + 1 >= b->cnt) return 0; } else if (b->feed) return 0;
+	return 1;
+}
 static void sync(struct cia *c, u32 t);
 void cia_sync(struct cia *c, u32 t)
 {
-	int i;
+	int i; u32 d = t - c->now;
+	if ((s32)d <= 0) return;
+	if ((c->line || !(c->icr & c->mask & 31)) && quiet(c, d)) {
+		if (c->t[0].feed) c->t[0].cnt -= d; if (c->t[1].feed) c->t[1].cnt -= d;
+		c->t[0].run = c->t[1].run = 0; c->t[0].delay = c->cra; c->t[1].delay = c->crb; c->now = t; return;
+	}
 	for (i = 0; i < 2; i++) {
 		u32 p = c->t[i].latch + 1;
-		if ((i ? c->crb & 0x69 : c->cra & 0x29) == 1 && p < 600 && (s32)(t - c->now) > (s32)(6 * p + 40)) {
+		if ((i ? c->crb & 0x69 : c->cra & 0x29) == 1 && p < 40 && (s32)(t - c->now) > (s32)(6 * p + 40)) {
 			struct citimer was;
 			sync(c, c->now + p + 12); was = c->t[i]; sync(c, c->now + p);
 			while ((s32)(t - c->now) > (s32)(4 * p + 8)) { u32 b = c->now; periods(c, t, i, &was, p); if (c->now == b || (s32)(t - c->now) <= (s32)(4 * p + 40)) break; sync(c, c->now + p + 12); was = c->t[i]; sync(c, c->now + p); }
@@ -74,13 +89,37 @@ void cia_sync(struct cia *c, u32 t)
 	}
 	sync(c, t);
 }
+/* A timer that counts without a stop gets to zero, and starts again: it is always
+ * the same two cycles of timer_tick(). With nothing else near, all at once */
+static inline int wrap(struct cia *c, u32 t, int i)
+{
+	struct citimer *m = &c->t[i], *o = &c->t[1 - i]; u32 k = m->cnt, d = t - c->now; u8 cr = i ? c->crb : c->cra, ocr = i ? c->cra : c->crb;
+	if ((cr & (i ? 0x69 : 0x29)) != 1 || d < k + 1 || !k || m->feed != 15 || m->load || m->delay & 8 || m->latch < 2) return 0;
+	if (c->icr1 || !(c->line || !(c->icr & c->mask & 31)) || o->load || c->todnext - c->now <= k + 2 || (!i && ((c->crb & 0x41) == 0x41 || c->sdrbits))) return 0;
+	if ((ocr & (i ? 0x21 : 0x61)) == 1) { if (o->feed != 15 || o->cnt <= k + 2) return 0; o->cnt -= k + 1; } else if (o->feed) return 0;
+	o->run = 0; o->delay = ocr; m->run = 0; m->delay = cr; m->cnt = m->latch; m->pb ^= 1;
+	c->icr |= 1 << i; c->now += k + 1;
+	if ((c->icr & c->mask & 31) && !c->line) setline(c, c->now - 1);
+	/* and whole periods more, if nobody looks: all is as it was already */
+	k = m->latch + 1; d = t - c->now;
+	if (d > 2 * k) {
+		u32 q = c->todnext - c->now - 2, n;
+		if (d < q) q = d;
+		if (o->feed && o->cnt < q + 2) q = o->cnt > 2 ? o->cnt - 2 : 0;
+		n = q / k;
+		if (n) { c->now += n * k; m->pb ^= n & 1; if (o->feed) o->cnt -= n * k; }
+	}
+	return 1;
+}
 static void sync(struct cia *c, u32 t)
 {
 	while ((s32)(t - c->now) > 0) {
+		if (((c->cra & 1) && wrap(c, t, 0)) || ((c->crb & 1) && wrap(c, t, 1))) continue;
+		{
 		int ua, ub, irq = c->icr1;
 		/* nothing but counting until just before the next underflow: all at once */
 		{ struct citimer *a = &c->t[0], *b = &c->t[1]; int ra = (c->cra & 0x21) == 1, rb = (c->crb & 0x61) == 1; u32 n = t - c->now;
-		  if (n > 2 && !a->load && !b->load && a->feed == (ra ? 15 : 0) && b->feed == (rb ? 15 : 0) && !c->icr1 && (c->line || !(c->icr & c->mask & 31))) {
+		  if (!a->load && !b->load && a->feed == (ra ? 15 : 0) && b->feed == (rb ? 15 : 0) && !c->icr1 && (c->line || !(c->icr & c->mask & 31))) {
 			u32 m = c->todnext - c->now - 1;
 			if (n > m) n = m;
 			if (ra && n >= a->cnt) n = a->cnt ? a->cnt - 1 : 0;
@@ -100,6 +139,7 @@ static void sync(struct cia *c, u32 t)
 		if ((c->icr & c->mask & 31) && !c->line) c->icr1 = 1;
 		c->now++;
 		if (c->now == c->todnext) { c->todnext += 19656; tod_tick(c); }
+		}
 	}
 }
 
@@ -112,6 +152,7 @@ u32 cia_next(struct cia *c)
 	for (i = 0; i < 2; i++) if ((c->mask & (1 << i)) && ((i ? c->crb : c->cra) & 1)) {
 		int cas = i && (c->crb & 0x40); u32 d = cas ? (c->t[1].cnt > 1 ? 60 : c->t[0].cnt) : c->t[i].cnt;
 		if (c->t[i].load && c->t[i].latch < d) d = c->t[i].latch;
+		if (!cas && c->t[i].feed == 15 && !c->t[i].load) d++;       /* the line moves one cycle after the zero */
 		if (d < n) n = d;
 	}
 	if (c->mask & 12) { if (n > 60) n = 60; }
@@ -121,6 +162,10 @@ u32 cia_next(struct cia *c)
 int cia_read(struct cia *c, int r, u32 t)
 {
 	int v;
+	r &= 15;
+	if (r >= 14) { v = r & 1 ? c->crb : c->cra; if (!(v & 8) || !(v & 1)) return v & ~0x10; }      /* it only stops by itself in one shot mode */
+	else if (r == 13) { if (!(c->icr | c->line) && quiet(c, t - c->now)) return 0; }
+	else if (r >= 4 && r < 8 && quiet(c, t - c->now)) { const struct citimer *m = &c->t[r >> 1 & 1]; v = m->cnt - (m->feed ? t - c->now : 0); return r & 1 ? v >> 8 & 255 : v & 255; }
 	cia_sync(c, t);
 	switch (r & 15) {
 	case 4: return c->t[0].cnt & 255; case 5: return c->t[0].cnt >> 8;
