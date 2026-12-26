@@ -18,6 +18,11 @@
 - [ ] A window on the Workbench, as in Lynx060.
 - [ ] Maniac Mansion on disk: slower than it should during its introduction, while
       its own loader works.
+- [ ] Demos: the heaviest parts still need more than a frame, with the picture
+      skipping (Edge of Disgrace around 3500 frames, Deus Ex Machina around 3300,
+      Musik Run/Stop from 4300 on). See `test/demo.sh`.
+- [ ] The colour or the position of a sprite written while its line is drawn: all
+      the line gets the same one.
 - [ ] The pause of about half a second when the 1541 wakes up.
 - [ ] Trinity: the real time buffer of the SID, when its core uses it.
 - [ ] Try it on a Vampire.
