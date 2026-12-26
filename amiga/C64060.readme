@@ -15,6 +15,32 @@ SID and the screen conversions are 68060 assembly. It needs no MMU and no
 FPU, and it does everything through the operating system.
 
 
+Why another C64 emulator?
+-------------------------
+
+Since the 90s, emulating the C64 on the Amiga has meant one name: MagiC64.
+It was really impressive: playsid.library, graphics cards, AGA, D64, T64
+and PRG files, and incredibly fast on a 68040 or a 68060. On behalf of the
+whole Amiga community, my gratitude to Michael Kramer for such an
+outstanding contribution.
+
+Its big limitation is that it has no real support for the 1541 drive, so
+the games that bring their own loader don't work.
+
+There were other solutions, such as A64, Frodo or the old versions of
+VICE. But emulating the C64 accurately, with its drive, needed far more
+power than a 68060 has.
+
+In the last few months we have seen ports of newer versions of VICE, but
+only PiStorm users can enjoy them, and just barely! Until today, the
+owners of a 68060 or a Vampire had no modern C64 emulator running at
+50 frames per second.
+
+That is where C64060 comes in: a Commodore 64 for the 68060. It should
+suit the Vampire too, but it has not been tested on one yet: if you have
+one, tell me how it goes. (If you have a PiStorm, stay with VICE!)
+
+
 Features
 --------
 
