@@ -741,7 +741,7 @@ zp\@:	move.l	\1,a1
 W_TAIL	macro				; src,cycles,I/O label
 	ifeq	MEM_MODE-3
 	subq.w	#2,d7			; $00 and $01 are special, as $D000 and up
-	cmp.w	#$cffe,d7
+	cmp.w	#WRLO-2,d7
 	bcc.w	\3
 	move.b	\1,2(a5,d7.l)
 	else

@@ -259,6 +259,9 @@ void vic_setup(void)
 void vic_idle(void) { VP; if (!V.idle) { v_latch(zero40, zero40, cells, rep); V.idle = 1; } V.idleval = *V.idleptr; memset(idle8, V.idleval, 8); memset(idle320, V.idleval, 320); }
 void vic_latch(void) { VP; v_latch(V.cbuf, V.kbuf, cells, rep); V.latch = V.idle = 0; V.latch = 0; }
 
+/* the bitmap of this line: its second half can be the character ROM */
+static const u8 *bitmap(int r18) { VP; int a = V.vc * 8; return vptr((r18 & 8) << 10 | (a & 0x1000)) + (a & 0xfff) + V.rc; }
+
 /*---------------------------------------------------------------- one line */
 /* What is left of the line after cycle 1. 0: it has to be done with cycle() */
 int vic_fastline(void)
@@ -267,7 +270,7 @@ int vic_fastline(void)
 	if (V.exact || V.always || (V.nlog > V.done && V.log[V.nlog - 1].cyc > 200)) return 0;
 	if (V.nlog) { apply(12); if (V.done) V.dirty = 1; }
 	if (V.vcbase > 960 && (V.display || isbadline())) return 0;
-	if (V.vcbase >= 0x200 - 40 && !(V.lbank & V.bank << 14 & 0x4000) && ((R[0x11] | V.r[0x11]) & 0x20) && !(R[0x18] & V.r[0x18] & 8)) return 0;     /* the bitmap goes into the character ROM */
+	if (V.vcbase > 0x200 - 40 && V.vcbase < 0x200 && !(V.lbank & V.bank << 14 & 0x4000) && ((R[0x11] | V.r[0x11]) & 0x20) && !(R[0x18] & V.r[0x18] & 8)) return 0;     /* the bitmap goes into the character ROM, in this row */
 	if (!V.raster) rastercheck(V.t0 + 1);
 	if (V.raster == 0x30 && (R[0x11] & 0x10)) V.den = 1;
 	V.bad = isbadline(); scr = R[0x18]; sbank = V.lbank;
@@ -311,7 +314,7 @@ int vic_fastline(void)
 		if (vis) {
 			if (V.display) {
 				if (V.latch || V.idle) { v_latch(V.cbuf, V.kbuf, cells, rep); V.latch = V.idle = 0; V.latch = 0; }
-				vl.font = vptr((R[0x18] & 14) << 10) + V.rc; vl.bmp = vptr((R[0x18] & 8) << 10) + V.vc * 8 + V.rc;
+				vl.font = vptr((R[0x18] & 14) << 10) + V.rc; vl.bmp = bitmap(R[0x18]);
 			} else {
 				V.idleptr = vptr(R[0x11] & 0x40 ? 0x39ff : 0x3fff); vic_idle();
 				vl.font = idle8; vl.bmp = idle320;
@@ -323,7 +326,7 @@ int vic_fastline(void)
 					if (r == 0x18 || r == BANK) {
 						if (r == 0x18) m18 = w; else V.lbank = w << 14;
 						if (!V.display || np > 14 || V.log[i].cyc > 55) continue;
-						ptrs[np++] = vptr((m18 & 14) << 10) + V.rc; ptrs[np++] = vptr((m18 & 8) << 10) + V.vc * 8 + V.rc; r = 0x12;
+						ptrs[np++] = vptr((m18 & 14) << 10) + V.rc; ptrs[np++] = bitmap(m18); r = 0x12;
 					} else if (!(r == 0x11 || r == 0x16 || (r >= 0x20 && r <= 0x24))) continue;
 					wl[n].cyc = V.log[i].cyc + (r != 0x20); wl[n].reg = r; wl[n].val = w; n++;
 				}
@@ -444,7 +447,7 @@ static void pointers(int x)
 	if (V.cyc == 1 || y < 0x30 || y > 0xfb) return;
 	if (V.den && y <= 0xf7 && (y & 7) == (V.r[0x11] & 7) && x > 13 && x < 55) V.exact = 1;
 }
-void vic_bank(int bank, u32 t) { VP; if (bank != V.bank) { logwrite(BANK, bank, t); V.hard = 1; if (t - V.t0 < 57) { pointers(t - V.t0 + 1); if (!V.display) V.exact = 1; } V.bank = bank; } }
+void vic_bank(int bank, u32 t) { VP; if (bank != V.bank) { logwrite(BANK, bank, t); V.hard = 1; if (t - V.t0 < 57) { pointers(t - V.t0 + 1); if (!V.display && !(V.vborder && V.raster != 51 && V.raster != 55)) V.exact = 1; } V.bank = bank; }       /* (behind the border there is nothing to see) */ }
 
 void vic_write(int r, int v, u32 t)
 { VP;
