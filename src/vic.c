@@ -296,7 +296,10 @@ void vic_sides(void)
 	if (C.vn16) {
 		for (i = 0; i < V.nlog; i++) {
 			int c = V.log[i].cyc, w = V.log[i].val, r = V.log[i].reg;
-			if (r == 0x11) { C.vlate |= 2; C.vl11 = w; if (c < 58) { C.vlate |= 8; C.vb11 = w; } }
+			if (r == 0x11) {
+				C.vlate |= 2; C.vl11 = w; if (c < 58) { C.vlate |= 8; C.vb11 = w; }
+				else if (c < 63 && V.den && V.raster >= 0x30 && V.raster <= 0xf7 && !((w ^ V.raster) & 7)) C.vlate |= 32;      /* a bad line after all: the next one shows characters */
+			}
 			else if (r == 0x18 || r == BANK) {
 				int o = m18;
 				if (r == 0x18) { C.vlate |= 4; C.vl18 = m18 = w; } else { C.vlate |= 16; C.vlb = w; V.lbank = w << 14; }
@@ -313,15 +316,17 @@ void vic_sides(void)
 	}
 	C.vside = 1 | (V.mborder && !wl ? 2 : 0) | (w55 ? 0 : 4); C.vmb = !w55 || w57;
 }
-void vic_late(void)
+/* 1: the display begins now, with the line done */
+int vic_late(void)
 { VP;
-	int f = C.vlate; C.vside = C.vlate = 0; V.mborder = C.vmb;
+	int f = C.vlate, n = 0; C.vside = 0; C.vlate = f & 32; V.mborder = C.vmb;
 	if (f & 1 && R[0x16] != C.vl16) { R[0x16] = C.vl16; V.dirty = 1; }
-	if (f & 8) { int y = V.raster; V.bad = V.den && y >= 0x30 && y <= 0xf7 && !((C.vb11 ^ y) & 7); }
+	if (f & 8) { int y = V.raster; V.bad = V.den && y >= 0x30 && y <= 0xf7 && !((C.vb11 ^ y) & 7); if (V.bad && !V.display) V.display = n = 1; }
 	if (f & 2) { if ((R[0x11] ^ C.vl11) & 0x78) V.dirty = 1; R[0x11] = C.vl11; }
 	if (f & 16) { V.lbank = C.vlb << 14; V.dirty = 1; }
 	if (f & 4) R[0x18] = C.vl18;
 	if (f & 20) { V.dirty = 1; V.sprbase = vptr((R[0x18] & 0xf0) << 6 | 0x3f8); }
+	return n;
 }
 void vic_edges(void)
 { VP;
@@ -452,11 +457,12 @@ int vic_fastline(void)
 		}
 	}
 	if (V.show && !drawn) out();
-	if (V.nlog) { apply(58); V.bad = isbadline(); }
+	if (V.nlog) { apply(58); V.bad = isbadline(); if (V.bad) V.display = 1; }
 	if (V.dma | V.disp) sprites58(); else V.ends = 0;
 	rows();
 	if (V.dma & 7) { fetch(0); if (V.nlog) apply(60); fetch(1); if (V.nlog) apply(62); fetch(2); }
 	if (V.raster == 0x30 && !V.den) for (i = 0; i < V.nlog; i++) if (V.log[i].reg == 0x11 && (V.log[i].val & 0x10)) V.den = 1;
+	if (V.den && V.raster >= 0x30 && V.raster <= 0xf7) for (i = V.done; i < V.nlog; i++) if (V.log[i].reg == 0x11 && V.log[i].cyc < 63 && !((V.log[i].val ^ V.raster) & 7)) V.display = 1;
 	if (V.nlog) { apply(64); V.nlog = V.done = 0; V.hard = V.log20 = C.vpre = C.vn17 = C.vn16 = C.vside = 0; }
 	vertical(); next37(); V.bafrom = 99; V.t = V.t0 + 63; V.cyc = 1;
 	return 1;
@@ -568,7 +574,7 @@ void vic_write(int r, int v, u32 t)
 		int y = V.raster, o = v ^ d;
 		if (V.cyc != 1 && x < 58 && y >= 0x2f && y <= 0xfb) {
 			if (((d & 0x18) && (y == 51 || y == 55 || y == 247 || y == 251)) || ((d & 0x10) && y == 0x30)) V.exact = 1;
-			if (x < 55 && V.den && y >= 0x30 && y <= 0xf7 && (((y & 7) == (o & 7) && x > 14) || ((y & 7) == (v & 7) && x > 15 && !(x == 54 && V.display)))) V.exact = 1;     /* it stops being a bad line, or it begins too late */
+			if (x < 55 && V.den && y >= 0x30 && y <= 0xf7 && (((y & 7) == (o & 7) && x > 14) || ((y & 7) == (v & 7) && x > 15 && x < 54))) V.exact = 1;     /* it stops being a bad line, or it begins too late */
 		}
 		if (d & 0x80) { rastercheck(t + 1); c64_resched(); }
 		else if (d & 0x17) c64_busresched();

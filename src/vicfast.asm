@@ -941,6 +941,10 @@ po0:	tst.b	VSIDE(a5)
 	beq.b	po0b
 	jsr	_vic_late
 	move.l	VBAD(a5),d6
+	tst.l	d0
+	beq.b	po0b
+	moveq	#40,d0			; this line has not shown anything
+	sub.l	d0,d5
 po0b:	moveq	#0,d1
 	move.b	d7,d1
 	move.b	VDMA(a5),d2
@@ -1035,6 +1039,12 @@ f2:	addq.l	#1,a2
 	bne.b	f1
 	move.b	d4,VENDS(a5)
 fin:	moveq	#LCYC,d0
+	tst.b	VLATE(a5)
+	beq.b	fin2
+	clr.b	VLATE(a5)
+	moveq	#1,d1
+	move.l	d1,VDISPLAY(a5)
+fin2:
 	moveq	#99,d1
 	add.l	VT0(a5),d0
 	move.l	d1,VBAFROM(a5)
