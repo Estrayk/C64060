@@ -2,3 +2,5 @@ rom/
 tests/
 *.pgm
 *.ppm
+__pycache__/
+*.pyc
