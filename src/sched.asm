@@ -234,7 +234,19 @@ sl1:	move.l	d6,d2
 	sub.l	a0,d2
 	move.b	VDMA(a5),d3
 	lea	BL(a5),a4
+	moveq	#1,d0
 	move.l	a4,a3
+	cmp.l	VCYC(a5),d0
+	bne.b	sl2
+	move.l	BE(a5),d0		; the line is done already, but it stops until here
+	cmp.l	VT(a5),d0
+	bgt.b	sl2
+	move.l	d0,a1
+	sub.l	d6,d0
+	ble.b	sl2
+	move.l	d6,(a3)+
+	move.l	a1,(a3)+
+sl2:
 	tst.l	d3
 	beq.b	sl5
 	moveq	#11,d0
@@ -356,7 +368,9 @@ le8:	move.l	d7,d0
 	move.l	a0,d7
 	bra.w	good
 
-halt:	move.l	4(a4),-(sp)
+halt:	move.l	4(a4),d0		; steals looks at it
+	move.l	d0,BE(a5)
+	move.l	d0,-(sp)
 	move.l	(a4),-(sp)
 	jsr	_vic_halt
 	addq.l	#8,sp

@@ -124,6 +124,15 @@ _vic_halt:
 	ble.b	vh2
 	tst.l	VEXACT(a0)
 	bne.b	vh2
+	moveq	#54,d1
+	cmp.l	d1,d0
+	bge.b	vh3
+	move.l	VRASTER(a0),d0		; it was a bad line, but not any more: nothing stops
+	move.b	VR+$11(a0),d1
+	eor.b	d1,d0
+	and.b	#7,d0
+	bne.b	vh9
+vh3:
 	tst.l	VRASTER(a0)
 	beq.b	vh2
 	movem.l	d2-d7/a2-a6,-(sp)	; sprites: all the line

@@ -45,6 +45,20 @@ int main(int c, char **v)
 	if (c > 4 && !strcmp(v[2], "bench")) { int i, n = atoi(v[4]); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); }
 		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; scenes(); bench_frame(); memset(changed, 0, sizeof changed); }
 		printf("%u slow of %u\n", C.v.slow, C.v.frames * 312); return 0; }
+	if (c > 5 && !strcmp(v[2], "demo")) {   /* demo disk seconds out [second disk]...: each second, how long it takes here and why; pictures out_n.pgm */
+		FILE *film = getenv("FILM") ? fopen(getenv("FILM"), "wb") : 0; int s, i, k, n = atoi(v[4]), every = getenv("EVERY") ? atoi(getenv("EVERY")) : 5; u32 slow = 0; C.testing = 0; if (!start(v[3])) return 1;
+		C.v.show = diff; direct(); memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); memset(screen, 0, sizeof screen);
+		for (s = 0; s < n; s++) {
+			struct timespec t0, t1; int aw = 0;
+			for (k = 6; k + 1 < c; k += 2) if (s == atoi(v[k])) { int q; u8 *w = load(v[k + 1], &q); disk_mount(w, q); printf("-- disk %s\n", v[k + 1]); }
+			clock_gettime(CLOCK_MONOTONIC, &t0);
+			C.v.always = getenv("ALWAYS") != 0;
+			for (i = 0; i < 50; i++) { C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8); bench_frame(); aw += D15.awake; send(); if (film && s >= atoi(getenv("FROM"))) fwrite(screen, 1, sizeof screen, film); }
+			clock_gettime(CLOCK_MONOTONIC, &t1);
+			printf("%3d: %5d ms, %5u slow lines, 1541 %2d, pc %04x, drive pc %04x track %d\n", s, (int)((t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000), C.v.slow - slow, aw, C.cpu.pc, D15.cpu.pc, D15.half / 2 + 1); slow = C.v.slow; fflush(stdout);
+			if (s % every == every - 1) { char b[300]; FILE *f; int x, y; sprintf(b, "%s_%03d.pgm", v[5], s + 1); f = fopen(b, "wb"); fprintf(f, "P5 320 312 15\n"); for (y = 0; y < 312; y++) for (x = 0; x < 320; x++) fputc(screen[y][x >> 3] >> (28 - 4 * (x & 7)) & 15, f); fclose(f); }
+		}
+		return 0; }
 	if (c > 4 && !strcmp(v[2], "seq")) {    /* seq frames disk disk...: one after another, as the window does; the sum of the screen, for each one */
 		int i, k, n = atoi(v[3]);
 		for (k = 4; k < c; k++) {
