@@ -2506,7 +2506,9 @@ op_fc	equ	op_1c
 	ifeq	ATARI800
 op_02:	subq.l	#1,a2			; JAM
 	move.b	#1,HALT(a6)
-	moveq	#0,d6
+	ifne	MEM_MODE-3
+	moveq	#0,d6			; the C64 has code in the I/O: it wants the time
+	endif
 	clr.l	DEFER(a6)
 	bra.w	EXIT
 	else

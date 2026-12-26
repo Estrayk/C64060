@@ -197,7 +197,7 @@ static void go(u32 t)
 			int had = D.cpu.fv;
 			while ((s32)(seen - D.next) >= 0) byte();
 			/* the program waits for the byte, or it has just come and it will wait for the next one */
-			if (D.writing || D.watch || (D.so && (!D.cpu.fv || !had))) { noev = 0; if ((s32)(e - D.next) > 0) e = D.next; if (D.watch) D.watch--; }
+			if (D.writing || D.watch || (D.so && (!D.cpu.fv || !had))) { noev = 0; if ((s32)(e - D.next) > 0) e = D.next; if (D.watch && !--D.watch) D.cpu.idled = 0; }        /* a loop that is skipped does not read: it has to ask again, or it would not see SYNC */
 		}
 		if (D.cpu.halt) { D.t = seen = e; continue; }
 		D.cpu.noev = noev; D.end = e; D.cpu.cycles = e - D.t; cpud_run(&D.cpu);

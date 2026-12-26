@@ -73,7 +73,7 @@ static u8 *entry(int n)
 static u8 *find(const char *n, int len, int type)
 {
 	u8 *e; int i;
-	for (i = 0; (e = entry(i)); i++) if (e[2] & 15 && (!type || (e[2] & 15) == type) && match(e + 5, n, len)) return e;
+	for (i = 0; (e = entry(i)); i++) if (e[2] & 15 && (e[2] & 7) < 6 && (!type || (e[2] & 15) == type) && match(e + 5, n, len)) return e;
 	return 0;
 }
 static void put(struct chan *c, int v) { if (c->len == c->size) { u32 z = c->size ? c->size * 2 : 4096; u8 *p = realloc(c->buf, z); if (!p) return; c->buf = p; c->size = z; } c->buf[c->len++] = v; }
@@ -235,7 +235,7 @@ static void open_(int n)
 		memcpy(c->name, p, len); c->name[len] = 0; c->type = type ? type : n == 1 ? 2 : 1; c->mode = 2; return;
 	}
 	if (len == 1 && *p == '*' && lastlen && D.used) { p = lastname; len = lastlen; }
-	if (!(e = find(p, len, type)) && !(e = n ? 0 : find(p, len, 2))) { status(62, 0, 0); return; }
+	if (!(e = find(p, len, type ? type : n ? 0 : 2)) && !(e = n ? 0 : find(p, len, 0))) {      /* the pictures in the directory are of no type */ status(62, 0, 0); return; }
 	for (lastlen = 0; lastlen < 16 && e[5 + lastlen] != 0xa0; lastlen++) lastname[lastlen] = e[5 + lastlen]; D.used = 1;
 	disk_busy++; readfile(c, e); c->mode = 1; c->bt = e[3]; c->bs = e[4];
 }
@@ -268,12 +268,14 @@ static void quick(void)
 /* a program that runs in the registers of the I/O: one opcode, read from them */
 static int iocode(void)
 {
-	struct cpu6502 *u = &C.cpu; u8 *p = C.ram + 131072; int pc = u->pc, op = c64_rd(pc), n, i;
+	struct cpu6502 *u = &C.cpu; u8 *p = C.ram + 131072; int pc = u->pc, op, n, i;
+	C.end = C.clk + 1; u->cycles = 0; op = c64_rd(pc);      /* a cycle for each byte: they may be timers */
 	if (op == 0x60) {       /* Impossible Mission calls to a RTS there, all the time */
 		int s = u->s & 255; u->pc = (C.ram[0x100 + ((s + 1) & 255)] | C.ram[0x100 + ((s + 2) & 255)] << 8) + 1; u->s = 0x100 | ((s + 2) & 255); u->halt = 0; C.clk += 6; return 1; }
 	n = (op & 15) >= 12 ? 3 : (op & 15) == 8 || (op & 15) == 10 ? 1 : (op & 31) == 25 || (op & 31) == 27 || op == 0x20 ? 3 : !(op & 0x9f) ? 1 : 2;
 	if ((op & 0x1f) == 0x12 || op == 2 || op == 0x22 || op == 0x42 || op == 0x62) return 0;
-	p[pc] = op; for (i = 1; i < n; i++) p[pc + i] = c64_rd(pc + i);
+	p[pc] = op; for (i = 1; i < n; i++) { C.end++; u->cycles = 0; p[pc + i] = c64_rd(pc + i); }
+	if (n == 1) { C.end++; u->cycles = 0; c64_rd(pc + 1); } /* it reads the next one too: RTI at $DD0C is the end of an NMI, $DD0D */
 	u->halt = 0; u->cycles = 1; C.end = C.clk + 1; C.core(u); C.clk = C.end - u->cycles;
 	for (i = 0; i < n; i++) p[pc + i] = 2;
 	return 1;
@@ -304,7 +306,8 @@ int c64_trap(void)
 		v = role == 2 ? talkbyte() : -1; if (v < 0) { st90(0x42); v = 13; } u->a = v; ZP[0xa4] = v; break;
 	}
 	u->pc = (C.ram[0x100 + ((sp + 1) & 255)] | C.ram[0x100 + ((sp + 2) & 255)] << 8) + 1; u->s = 0x100 | ((sp + 2) & 255);
-	u->p &= ~5; if (pc == T_ACPTR) { u->p &= ~0x82; if (!u->a) u->p |= 2; u->p |= u->a & 0x80; }
+	u->p &= ~5; if (pc == T_SECOND) u->a = 0x47 | (role == 1 ? 0 : 0x80);        /* $DD00: a drive that listens holds DATA (Oxy Rock counts them so) */
+	if (pc == T_ACPTR || pc == T_SECOND) { u->p &= ~0x82; if (!u->a) u->p |= 2; u->p |= u->a & 0x80; }
 	cpu6502_setp(u); C.clk += 30; return 1;
 }
 
