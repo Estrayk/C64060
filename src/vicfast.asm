@@ -442,13 +442,24 @@ ln0:	moveq	#0,d1
 	cmp.l	d1,d0
 	beq.b	ln1
 	tst.l	VSHOW(a5)		; some colours were written
-	beq.w	cline
+	beq.b	lnns
 	tst.b	VLOG20(a5)		; the one of the border is only easy if it is at the sides
 	beq.b	ln1
 	tst.b	VBORDER(a5)
 	bne.w	cline
 	tst.l	VWIDE(a5)
 	beq.w	cline
+	bra.b	ln1
+lnns:	move.b	VDISP(a5),d0		; nobody will see them
+	beq.b	lnn1
+	tst.b	COLLW(a5)
+	bne.w	cline
+lnn1:	move.b	VN16(a5),d0
+	or.b	VN17(a5),d0
+	bne.w	cline
+	bsr.w	uselog
+	moveq	#1,d0
+	move.l	d0,VDIRTY(a5)
 ln1:
 	moveq	#0,d6
 	moveq	#-$30,d0
@@ -556,6 +567,8 @@ s16f:	addq.l	#1,d1
 dr0:	tst.l	VSHOW(a5)
 	bne.b	dr00
 	tst.b	VDISP(a5)
+	beq.w	post
+	tst.b	COLLW(a5)
 	beq.w	post
 dr00:
 	tst.b	VBORDER(a5)

@@ -53,7 +53,7 @@ int main(int c, char **v)
 			for (k = 6; k + 1 < c; k += 2) if (s == atoi(v[k])) { int q; u8 *w = load(v[k + 1], &q); disk_mount(w, q); printf("-- disk %s\n", v[k + 1]); }
 			clock_gettime(CLOCK_MONOTONIC, &t0);
 			C.v.always = getenv("ALWAYS") != 0;
-			for (i = 0; i < 50; i++) { C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8); if (getenv("SYNCL")) { u32 f = C.v.frames; while (C.v.frames == f) { c64_line(); if (D15.awake) drive_sync(C.clk); } } else bench_frame(); aw += D15.awake; send(); if (film && s >= atoi(getenv("FROM"))) fwrite(screen, 1, sizeof screen, film); }
+			for (i = 0; i < 50; i++) { C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8); if (getenv("SKIPF")) C.v.show = i & 1 ? diff : 0; if (getenv("SYNCL")) { u32 f = C.v.frames; while (C.v.frames == f) { c64_line(); if (D15.awake) drive_sync(C.clk); } } else bench_frame(); aw += D15.awake; send(); if (film && s >= atoi(getenv("FROM"))) fwrite(screen, 1, sizeof screen, film); }
 			if (getenv("DUMP") && s == atoi(getenv("DUMP"))) {      /* the memory of both and where the processors are */
 				FILE *f = fopen("/tmp/dump.ram", "wb"); fwrite(C.ram, 1, 65536, f); fclose(f); f = fopen("/tmp/dump.d", "wb"); fwrite(D15.cpu.mem, 1, 2048, f); fclose(f);
 				printf("port %02x cia2 pra %02x ddra %02x vic", C.port, C.c2.pra, C.c2.ddra); for (i = 0; i < 47; i++) printf(" %02x", C.v.r[i]); puts("");

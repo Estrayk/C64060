@@ -154,7 +154,7 @@ static void hborder(int a, int b, int col) { for (; a < b && a & 7; a++) lbuf[a 
 static void next37(void) { VP; int i; if (V.dma >> 3) for (i = 3; i < 8; i++) if (V.dma >> i & 1) fetch(i); }
 static void cycle1(void)
 { VP;
-	if (V.raster == LINES - 1) { V.raster = 0; V.vcbase = 0; V.den = 0; V.frames++; if (D15.awake) drive_sync(C.clk); if (C.disk.autorun && D15.always) disk_autorun(); V.linesig[V.frames * 5 % LINES] = 0; if (V.lutcool && !--V.lutcool) V.dirty = 1; V.lutn = 0; C.evok = C.c1.nxtok = C.c2.nxtok = 0; /* no CIA goes for too long without being done */ } else V.raster++;
+	if (V.raster == LINES - 1) { V.raster = 0; V.vcbase = 0; V.den = 0; V.frames++; if (V.r[0x1a] & 6) C.collw = 200; else if (C.collw) C.collw--; if (D15.awake) drive_sync(C.clk); if (C.disk.autorun && D15.always) disk_autorun(); V.linesig[V.frames * 5 % LINES] = 0; if (V.lutcool && !--V.lutcool) V.dirty = 1; V.lutn = 0; C.evok = C.c1.nxtok = C.c2.nxtok = 0; /* no CIA goes for too long without being done */ } else V.raster++;
 	if (V.raster) rastercheck(V.t);
 	V.t0 = V.t; V.t++; V.cyc = 2; V.mok = 0;
 }
@@ -300,7 +300,7 @@ static int newptrs(int np, int m18)
  * from the middle of the line on */
 void vic_sides(void)
 { VP;
-	int i, k = 0, v = R[0x16], wl = v & 8, w55 = wl, w57 = wl, nogfx = !V.show && !V.disp, m18 = R[0x18], np = 0; u32 keep = V.lbank;
+	int i, k = 0, v = R[0x16], wl = v & 8, w55 = wl, w57 = wl, nogfx = !V.show && !(V.disp && C.collw), m18 = R[0x18], np = 0; u32 keep = V.lbank;
 	C.vlate = 0; V.vc = V.vcbase;
 	if (C.vn16) {
 		for (i = 0; i < V.nlog; i++) {
@@ -405,7 +405,7 @@ int vic_fastline(void)
 		int col = V.r[0x20] & 15;
 		if (V.show && V.solid[V.raster] != col) { V.solid[V.raster] = col; for (i = 0; i < 48; i++) lbuf[i] = rep[col]; out(); }
 		drawn = 1;
-	} else if (V.show || V.disp) {
+	} else if (V.show || (V.disp && C.collw)) {        /* the sprites of a frame that is not shown, only if somebody asks for the collisions */
 		if (V.show) { V.solid[V.raster] = 255; V.linesig[V.raster] = 0; }
 		if (V.dirty) vic_setup();
 		if (vis) {
@@ -448,7 +448,7 @@ int vic_fastline(void)
 	if (V.nlog) apply(55);
 	sprites55(); if (V.nlog) { apply(56); sprites55(); }
 	V.expf ^= R[0x17] & V.dma;
-	if (V.disp) {
+	if (V.disp && (V.show || C.collw)) {
 		static u32 keep[48];
 		if (V.nlog) apply(57);
 		V.xs = R[0x16] & 7;
@@ -529,8 +529,8 @@ int vic_read(int r, u32 t)
 	case 0x16: return V.r[r] | 0xc0; case 0x18: return V.r[r] | 1;
 	case 0x19: if (V.disp && (V.r[0x1a] & 6) && t + 1 - V.t0 >= 57) now(t + 1); return V.irq | 0x70;
 	case 0x1a: return V.r[r] | 0xf0;
-	case 0x1e: if (V.disp && t + 1 - V.t0 >= 61) now(t + 1); v = V.coll_ss; V.coll_ss = 0; return v;
-	case 0x1f: if (V.disp && t + 1 - V.t0 >= 61) now(t + 1); v = V.coll_sb; V.coll_sb = 0; return v;
+	case 0x1e: if (V.disp && t + 1 - V.t0 >= 61) now(t + 1); v = V.coll_ss; V.coll_ss = 0; C.collw = 200; return v;
+	case 0x1f: if (V.disp && t + 1 - V.t0 >= 61) now(t + 1); v = V.coll_sb; V.coll_sb = 0; C.collw = 200; return v;
 	}
 	return r < 0x20 ? V.r[r] : r < 0x2f ? V.r[r] | 0xf0 : 0xff;
 }
