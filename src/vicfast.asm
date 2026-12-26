@@ -203,7 +203,7 @@ _c64_write:
 	bcc.b	wr1			; a colour
 	moveq	#$10,d1			; the X of a sprite
 	cmp.l	d1,d0
-	bhi.b	wrc
+	bhi.w	wrh
 	btst	#0,d0
 	bne.b	wrc
 wr1:	move.l	ENDC(a0),d1
@@ -245,6 +245,108 @@ wrc3:	move.b	15(sp),d2		; it has to look different, or it would do nothing
 	move.b	d2,(a1)
 wrc2:	move.l	(sp)+,d2
 wrc:	jmp	_c64_wr
+
+; $D011, $D016 to $D018: what the demos write in each line. The rest is for vic_write()
+wrh:	moveq	#$18,d1
+	cmp.l	d1,d0
+	bhi.b	wrc
+	move.l	ENDC(a0),d1
+	tst.l	STEPPING(a0)
+	bne.b	wrc
+	sub.l	CPU_CYC(a0),d1
+	tst.l	VEXACT(a0)
+	bne.b	wrc
+	tst.l	VRASTER(a0)
+	beq.b	wrc
+	sub.l	VT0(a0),d1		; the cycle, from 1
+	ble.b	wrc
+	tst.l	VSHADOW(a0)
+	beq.b	wrc
+	movem.l	d2-d3,-(sp)
+	moveq	#2,d2
+	moveq	#63,d3
+	cmp.l	VCYC(a0),d2
+	bne.w	wh8
+	cmp.l	d3,d1
+	bgt.w	wh8
+	lea	VR(a0,d0.l),a1
+	move.b	19(sp),d2
+	move.b	(a1),d3
+	eor.b	d2,d3
+	beq.w	wh9			; the same
+	cmp.l	#59,VNLOG(a0)
+	bgt.w	wh8
+	cmp.b	#$17,d0
+	beq.b	wh17
+	bhi.b	wh18
+	cmp.b	#$11,d0
+	beq.b	wh11
+	cmp.b	#$16,d0
+	bne.w	wh8
+	moveq	#15,d3
+	cmp.l	d3,d1
+	ble.b	whpre
+wh16:	addq.b	#1,VN16(a0)
+whlog:	move.b	d2,(a1)
+	move.l	VNLOG(a0),d3
+	lea	(VLOG,a0,d3.l*4),a1
+	addq.l	#1,d3
+	move.b	d1,(a1)+
+	move.l	d3,VNLOG(a0)
+	move.b	d0,(a1)+
+	move.b	d2,(a1)
+wh9:	movem.l	(sp)+,d2-d3
+	rts
+wh17:	moveq	#15,d3
+	cmp.l	d3,d1
+	ble.b	wh8
+	moveq	#54,d3
+	cmp.l	d3,d1
+	bgt.b	wh8
+	addq.b	#1,VN17(a0)
+	bra.b	whlog
+wh18:	moveq	#54,d3
+	cmp.l	d3,d1
+	bgt.b	wh8
+	moveq	#11,d3
+	cmp.l	d3,d1
+	ble.b	whpre
+	move.b	VRASTER+3(a0),d3	; not in a bad line
+	move.b	VR+$11(a0),d2
+	eor.b	d2,d3
+	move.b	19(sp),d2
+	and.b	#7,d3
+	beq.b	wh8
+	moveq	#15,d3
+	cmp.l	d3,d1
+	bgt.b	wh16
+whpre:	st	VPRE(a0)
+	bra.b	whlog
+wh11:	and.b	#$f8,d3			; only the vertical scroll
+	bne.b	wh8
+	moveq	#11,d3
+	cmp.l	d3,d1
+	ble.b	wh11p
+	moveq	#54,d3
+	cmp.l	d3,d1
+	bgt.b	wh11l
+	moveq	#13,d3
+	cmp.l	d3,d1
+	bgt.b	wh8
+	move.b	VRASTER+3(a0),d3
+	eor.b	d2,d3
+	and.b	#7,d3
+	beq.b	wh8
+wh11p:	st	VPRE(a0)
+	bra.b	wh11b
+wh11l:	addq.b	#1,VN16(a0)
+wh11b:	move.l	CPU_CYC(a0),d3		; the bus may be another one: c64_busresched()
+	clr.l	BLOK(a0)
+	sub.l	d3,ENDC(a0)
+	clr.l	CPU_CYC(a0)
+	bra.w	whlog
+wh8:	movem.l	(sp)+,d2-d3
+	jmp	_c64_wr
 
 cline:	jmp	_vic_fastline
 
