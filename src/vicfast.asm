@@ -10,6 +10,7 @@
 	xdef	_c64_write
 	xdef	_vic_rowsum
 	xref	_c64_rd,_c64_wr,_vic_idle,_vic_flatch,_vic_key,_vic_lut,_v_lutN,_v_lutS,_v_lutC,_v_lutT
+	xref	_vic_pre,_vic_take17,_vic_sides,_vic_edges
 	xref	_C,_vic_sync_c,_vic_halt_c,_vic_fastline,_vic_setup,_vic_latch
 	xref	_vic_sprsetup,_vic_touch,_vic_hit,_vic_raise,_v_line,_v_sprite,_v_diff
 	include	"offs.i"
@@ -317,8 +318,26 @@ line:	move.l	VRASTER(a5),d7
 	or.b	VHARD(a5),d0
 	bne.w	cline
 	tst.b	VMBORDER(a5)
+	beq.b	lnop
+	tst.b	VN16(a5)
+	beq.b	lncl
+lnop:	tst.l	VSHADOW(a5)		; the border at the sides is open, or it may be
 	beq.w	cline
-	tst.l	VNLOG(a5)
+	tst.b	VBORDER(a5)
+	bne.w	cline
+	tst.b	VLOG20(a5)
+	bne.w	cline
+lncl:	move.l	VNLOG(a5),d0
+	beq.b	ln1
+	tst.b	VPRE(a5)
+	beq.b	ln0
+	jsr	_vic_pre
+	move.l	VNLOG(a5),d0
+ln0:	moveq	#0,d1
+	move.b	VN17(a5),d1
+	sub.l	d1,d0
+	move.b	VN16(a5),d1
+	cmp.l	d1,d0
 	beq.b	ln1
 	tst.l	VSHOW(a5)		; some colours were written
 	beq.w	cline
@@ -351,7 +370,15 @@ ln3:	tst.l	VDISPLAY(a5)
 	beq.b	ln4
 ln3b:	cmp.l	VVCMAX(a5),d5
 	bgt.w	cline
-ln4:	move.l	d6,VBAD(a5)
+ln4:	tst.b	VN17(a5)
+	beq.b	ln4a
+	jsr	_vic_take17
+ln4a:	tst.b	VMBORDER(a5)
+	beq.b	ln4s
+	tst.b	VN16(a5)
+	beq.b	ln4b
+ln4s:	jsr	_vic_sides
+ln4b:	move.l	d6,VBAD(a5)
 	move.l	d5,VVC(a5)
 	moveq	#0,d0
 	move.l	d0,VZERO(a5)
@@ -446,7 +473,11 @@ sg1:	move.l	VRC(a5),d3
 	ror.l	#4,d3
 	move.l	VROWSIG(a5),d0
 	eor.l	d0,d3
+	moveq	#0,d0
 	add.l	VREGKEY(a5),d3
+	move.b	VSIDE(a5),d0
+	ror.l	#8,d0
+	eor.l	d0,d3
 	cmp.l	(a3),d3
 	beq.w	post			; it is there already
 	lea	(VSEEN,a5,d7.l*4),a2	; the letters may be changing right now: only if
@@ -494,6 +525,10 @@ lu2:	move.l	VFONTBASE(a5),a0
 	beq.b	lu5
 	tst.l	VWIDE(a5)
 	beq.b	lu5
+	btst	#2,VSIDE(a5)
+	bne.b	lu5
+	btst	#1,VSIDE(a5)
+	bne.b	lu5
 	lea	(VHOT,a5,d7.l),a3
 	tst.b	(a3)
 	bne.b	lu4			; it changed the last time: it is better in two steps
@@ -637,7 +672,12 @@ dr1d:	move.l	VBORD(a5),d2
 	move.l	d2,45*4(a2)
 	move.l	d2,46*4(a2)
 	move.l	d2,47*4(a2)
-dr3:	tst.l	VWIDE(a5)
+dr3:	tst.b	VSIDE(a5)
+	beq.b	dr3b
+	jsr	_vic_edges
+	move.l	VLBUF(a5),a2
+	bra.b	dr4
+dr3b:	tst.l	VWIDE(a5)
 	bne.b	dr4
 	moveq	#15,d1			; 38 columns
 	move.l	16(a2),d0
@@ -666,7 +706,7 @@ ml1:	move.l	(a0)+,d0		; cycle, register, value, 0
 	lsr.l	#8,d2
 	and.l	#$ff,d2
 	sub.l	#$20,d2
-	bmi.b	ml3
+	bmi.b	ml4
 	beq.b	ml2
 	subq.l	#4,d2
 	bgt.b	ml3
@@ -676,6 +716,11 @@ ml3:	subq.l	#1,d1
 	bne.b	ml1
 	move.l	a1,4(a6)
 	bra.w	dr1c
+ml4:	moveq	#-10,d3
+	cmp.l	d3,d2			; $D016
+	bne.b	ml3
+	add.l	#$10000,d0
+	bra.b	ml2
 ; and after the line: what was written is there now.
 uselog:	move.l	VNLOG(a5),d1
 	move.l	d1,VKEYBAD(a5)
@@ -696,7 +741,16 @@ ul1:	move.w	(a0)+,d0
 	move.l	d3,VLUTMODE(a5)
 	bra.b	ul2
 ul4:	cmp.b	#16,d2
-	bcc.b	ul3
+	bcs.b	ul5
+	cmp.b	#$16,d2
+	bne.b	ul3
+	moveq	#7,d3
+	and.l	d0,d3
+	move.l	d3,VXS(a5)
+	moveq	#1,d3
+	move.l	d3,VDIRTY(a5)
+	bra.b	ul2
+ul5:
 	btst	#0,d2
 	beq.b	ul3
 	move.l	d2,d3			; the line where a sprite begins
@@ -765,7 +819,25 @@ bd1:	move.l	d2,(a0)+
 	bpl.b	bd1
 	bsr.w	out
 ; the rest of the line
-post:	moveq	#0,d1
+post:	tst.b	VN17(a5)
+	beq.b	po0
+	move.b	VM17(a5),d0
+	clr.b	VN17(a5)
+	or.b	d0,VEXPF(a5)
+	move.b	VV17(a5),VLR+$17(a5)
+po0:	tst.b	VSIDE(a5)
+	beq.b	po0b
+	clr.b	VSIDE(a5)
+	move.b	VMB(a5),VMBORDER(a5)
+	tst.b	VLATE(a5)
+	beq.b	po0b
+	move.b	VL16(a5),d0
+	cmp.b	VLR+$16(a5),d0
+	beq.b	po0b
+	move.b	d0,VLR+$16(a5)
+	moveq	#1,d0
+	move.l	d0,VDIRTY(a5)
+po0b:	moveq	#0,d1
 	move.b	d7,d1
 	move.b	VDMA(a5),d2
 	move.b	(VYLIN,a5,d1.l),d4	; the sprites that begin here

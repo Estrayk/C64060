@@ -116,7 +116,9 @@ void c64_wr(int a, int v)
 /* from a handler: something about interrupts or the bus is different; end the slice */
 void c64_resched(void) { C.evok = C.blok = 0; C.end -= C.cpu.cycles; C.cpu.cycles = 0; }
 
-/* the same, but the bus is as it was */
+/* the same, but only the bus */
+void c64_busresched(void) { C.blok = 0; C.end -= C.cpu.cycles; C.cpu.cycles = 0; }
+/* and here the bus is as it was */
 void c64_irqsched(void) { C.evok = 0; C.end -= C.cpu.cycles; C.cpu.cycles = 0; }
 
 /* trailing write cycles of each opcode */

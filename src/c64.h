@@ -73,6 +73,8 @@ struct c64 {
 	u8 ddr, port, float_; int exitcode, testing; /* -1: running; testing: $D7FF ends it */
 	u8 nmi; u32 nmi_t; u8 nmi_old;
 	u8 keys[8], joy1, joy2, restore; struct cia c1, c2; struct vic v; u8 sid[32]; u32 rnd; int sidon;
+	u8 vn16, vside, vmb, vlate, vl16, vpad;  /* writes to $D016 after cycle 15: 1 + 2 = a border at the left, 4 = at the right; if it stays closed; the last value, for the next line */
+	u8 vpre, vn17, vm17, vv17;      /* the log of the VIC has: writes before cycle 12; simple ones to $D017, and what they do */
 };
 extern u32 disk_busy;   /* it counts what is read and written, for a light */
 /* what the program writes in the SID, with its time */
@@ -86,7 +88,7 @@ int  c64_init(const u8 *bas, const u8 *ker, const u8 *chr);
 void c64_reset(void);
 void c64_line(void);
 u32  c64_lines(void); u32 c64_time(void);            /* of the access in progress */
-void c64_resched(void); void c64_irqsched(void);
+void c64_resched(void); void c64_busresched(void); void c64_irqsched(void);
 void cia_reset(struct cia *c); void cia_sync(struct cia *c, u32 t);
 int  cia_read(struct cia *c, int r, u32 t); void cia_write(struct cia *c, int r, int v, u32 t); u32 cia_next(struct cia *c);
 void vic_sync(u32 t); void vic_sync_c(u32 t); void vic_halt(u32 s, u32 e); void vic_rowsum(void); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
