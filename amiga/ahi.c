@@ -15,7 +15,7 @@
 #include <proto/ahi.h>
 #include "ahi.h"
 
-enum { BANKS = 8 };             /* drivers take several at once. Number BANKS is silence */
+enum { BANKS = 12 };             /* drivers take several at once. Number BANKS is silence */
 struct Library *AHIBase;
 static struct MsgPort *port; static struct AHIRequest *req; static struct AHIAudioCtrl *ctrl; static struct Hook hook;
 static short *pcm; static int playing_now; int ahi_len;

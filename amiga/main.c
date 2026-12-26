@@ -268,6 +268,9 @@ static void change_disk(void)
 }
 static void frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line(); }
 
+#ifdef PROF
+void prof_start(void); void prof_stop(void);
+#endif
 static int run(const char *path, int want, ULONG limit)
 {
 	static UBYTE *rom[3]; static const char *names[] = { "PROGDIR:basic.901226-01.bin", "PROGDIR:kernal.901227-03.bin", "PROGDIR:characters.901225-01.bin" };
@@ -305,6 +308,9 @@ static int run(const char *path, int want, ULONG limit)
 	if (cfg.sound) { snd_volume = cfg.volume; if (snd_open(efreq, cfg.sid8580, cfg.sound)) snd_start(); else if (!limit) message(cfg.sound == SND_TRINITY ? "NO SOUND: I NEED A TRINITY" : cfg.sound == SND_AHI ? "NO SOUND: CAN'T OPEN AHI" : "NO SOUND: PAULA IS IN USE"); }
 	while (!quit) {
 		ULONG x;
+#ifdef PROF
+		if (n == PROF) prof_start();
+#endif
 		input();
 		if (newdisk) { snd_stop(); change_disk(); snd_start(); due = mt = tick(); mb = mn = md = 0; }
 		if (C.disk.needs && !warned) { warned = 1; message("THIS GAME NEEDS THE 1541 ROM"); }
@@ -330,11 +336,14 @@ static int run(const char *path, int want, ULONG limit)
 		n++;
 		if (limit && n >= limit) break;
 	}
+#ifdef PROF
+	prof_stop();
+#endif
 	t = tick() - t0; snd_stop(); snd_close();
 	close_display(); flash_save(path); disk_out();
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
-	if (limit && cfg.sound > 1) printf("  SID by software: %lu.%02lu%%, %lu blocks, %lu gaps, %lu drops\n", soft_time / (n * step / 100), soft_time / (n * step / 10000) % 100, soft_blocks, soft_gaps, soft_drops);
+	if (limit && cfg.sound > 1) { printf("  SID by software: %lu.%02lu%%, %lu blocks, %lu gaps, %lu drops\n", soft_time / (n * step / 100), soft_time / (n * step / 10000) % 100, soft_blocks, soft_gaps, soft_drops); printf("  queue:"); for (i = 0; i < 12; i++) printf(" %lu", soft_queue[i]); printf("\n"); }
 	else if (limit) printf("  sound: %u writes, %u interrupts, %u late, %u frames of voices, %u gaps\n", snd_events, snd_ints, snd_late, snd_digi, snd_gaps);
 	if (limit) { printf("  each second (* 1541):"); for (i = 0; i < nsec; i++) printf(" %d%s", sec[i] & 0x7fff, sec[i] & 0x8000 ? "*" : ""); printf("\n"); }
 	return 0;

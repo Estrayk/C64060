@@ -324,7 +324,7 @@ void disk_autorun(void)
 	if (C.ram[198]) return;
 	if (D.autorun == 1 && C.ram[0xcc]) D.autorun = 2; else if (D.autorun == 2 && !C.ram[0xcc]) { D.autorun = 0; memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4; }
 }
-void disk_start(void) { memcpy(C.ram + 631, "L\xcf\"*\",8,1\r", 10); C.ram[198] = 10; D.autorun = 1; }
+void disk_start(void) { drive_boot(); memcpy(C.ram + 631, "L\xcf\"*\",8,1\r", 10); C.ram[198] = 10; D.autorun = 1; }
 /* what was being written goes to the image */
 void disk_eject_files(void) { closeall(); }
 void disk_eject(void) { drive_flush(); closeall(); role = opening = ncmd = 0; old.npath = 0; memset(&D, 0, sizeof D); bank(); }

@@ -253,24 +253,35 @@ void drive_bus(int atn, int clk, int data)
 	}
 }
 
-int drive_on(void)
+/* It takes a second to start, so that is done when a disk comes in, and it is kept */
+static int booted;
+int drive_boot(void)
 {
 	static u8 mem[65536 + 260]; u32 e; int i;
-	if (D.on) return 1;
+	if (D.on || booted) return 1;
 	if (!D.rom || !IMG.img || IMG.kind == 81) return 0;
 	memset(&D.cpu, 0, (u8 *)&D.gcr - (u8 *)&D.cpu); for (i = 0; i < 16; i++) ungcr[gcr4[i]] = i; for (i = 0; i < 256; i++) gcr8[i] = gcr4[i >> 4] << 5 | gcr4[i & 15];
 	D.mem = (u8 *)(((unsigned long)mem + 255) & ~255UL); memset(D.mem, 0, 32768); memcpy(D.mem + 32768, D.rom, 16384); memcpy(D.mem + 49152, D.rom, 16384);
 	D.cpu.mem = D.mem; D.cpu.read = drive_read; D.cpu.write = drive_write; D.cpu.s = 0x1ff; D.cpu.p = 4; cpud_setp(&D.cpu); D.cpu.pc = D.mem[0xfffc] | D.mem[0xfffd] << 8;
 	D.half = 37; D.loaded = -1; D.period = 26; D.v1.t1 = D.v1.t2 = D.v2.t1 = D.v2.t2 = 65536; D.chgt = -1000; D.vt = 0; D.latch = 0x55; C15.clk = C15.data = 0;
 	for (e = 0; e < 200; e++) { go(D.t + 20000); if (idle() && e > 20) break; }
-	D.want = D.t; D.on = 1; D.last = c64_now(); awake(0);
+	return booted = 1;
+}
+int drive_on(void)
+{
+	if (D.on) return 1;
+	if (!IMG.img || IMG.kind == 81 || !drive_boot()) return 0;
+	booted = 0; D.want = D.t; D.on = 1; D.last = c64_now(); awake(0);
 	return 1;
 }
 void drive_off(void) { drive_flush(); D.on = 0; if (D.awake) { D.awake = 0; bank(); } }
 
 /*---------------------------------------------------------------- disk.c talks to it */
 /* As the KERNAL would, but with the C64 stopped, and quicker */
-static int waitfor(int level, int max) { while ((D.data | C15.data) != level && (max -= 20) > 0) go(D.t + 20); return max > 0; }
+/* It runs until it moves a line, or for so many cycles; the last ones may be too few
+ * for the opcode that it is going to do */
+static void move(int max) { D.ahead = 1; D.changed = 0; go(D.t + max); D.ahead = D.changed = 0; }
+static int waitfor(int level, int max) { u32 e = D.t + max; while ((D.data | C15.data) != level) { if ((s32)(e - D.t) < 8) return 0; move(e - D.t); } return 1; }
 static int send(int v, int eoi)
 {
 	int i;
@@ -295,7 +306,7 @@ int drive_command(int sec, const u8 *p, int n)
 /* what a program did with a file, without the drive: now the drive does it too */
 static void head(int a, int b) { C15.data = 0; C15.clk = 1; atn(1); waitfor(1, 5000); go(D.t + 1000); if (send(a, 0) && b) send(b, 0); }
 static void tail(void) { atn(0); C15.clk = 0; C15.data = 0; D.cpu.idled = 0; go(D.t + 200); }
-static int waitclk(int level, int max) { while (D.clk != level && (max -= 10) > 0) go(D.t + 10); return max > 0; }
+static int waitclk(int level, int max) { u32 e = D.t + max; while (D.clk != level) { if ((s32)(e - D.t) < 8) return 0; move(e - D.t); } return 1; }
 void drive_replay(int sa, const u8 *name, int n, u32 want, int closed)
 {
 	int i, eoi = 0, k; u32 bytes = 0;

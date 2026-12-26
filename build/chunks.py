@@ -9,7 +9,9 @@ for o in open(D+'/objs').read().split():
     b=o.split('/')[-1][:-2]
     if b=='data': continue
     size=int(subprocess.run(['m68k-linux-gnu-size',o],capture_output=True,text=True).stdout.splitlines()[1].split()[0])
-    S=nm(o); off={n:int(a,16) for a,t,n in S if t in 'Tt'}; g=next(n for a,t,n in S if t=='T' and addr(n)); base=addr(g)-off[g]
+    S=nm(o); off={n:int(a,16) for a,t,n in S if t in 'Tt'}; g=next((n for a,t,n in S if t=='T' and addr(n)),None)
+    if not g: continue           # only a hole
+    base=addr(g)-off[g]
     if b in CORES:
         src=open(o[:-2]+'.asm').read(); src=src[src.index('section	code'):]; L=[]; new=False
         for l in src.split('\n'):

@@ -26,7 +26,7 @@ int main(int c, char **v)
 	FILE *f = fopen(v[1], "r"); int i, k, hot; long best, it = 0, acc = 0; time_t t0 = time(0); double temp; int secs = atoi(v[2]); srand(atoi(v[3])); fr = atoi(v[4]);
 	while (fscanf(f, "%63s %x %x", nm[nc], &ad[nc], &sz[nc]) == 3) { sz[nc] = (sz[nc] + 15) >> 4; nc++; } fclose(f);
 	T = malloc(80000000); 
-	for (i = 5; i < c; i++) { unsigned a; long lines = 0; f = fopen(v[i], "rb"); tb[nt] = n; while (fread(&a, 4, 1, f) == 1) { int lo = 0, hi = nc - 1; while (lo < hi) { int q = (lo + hi + 1) / 2; if (ad[q] <= a) lo = q; else hi = q - 1; } if (a < ad[lo] || a >= ad[lo] + (sz[lo] << 4)) continue; T[n].c = lo; T[n].o = (a - ad[lo]) >> 4; heat[lo]++; n++; if (++lines >= 200000L * fr) break; } te[nt++] = n; fclose(f); }
+	for (i = 5; i < c; i++) { unsigned a; long lines = 0; f = fopen(v[i], "rb"); tb[nt] = n; while (fread(&a, 4, 1, f) == 1) { int lo = 0, hi = nc - 1; while (lo < hi) { int q = (lo + hi + 1) / 2; if (ad[q] <= a) lo = q; else hi = q - 1; } if (a < ad[lo] || a >= ad[lo] + (sz[lo] << 4)) continue; T[n].c = lo; T[n].o = (a - ad[lo]) >> 4; heat[lo]++; n++; if (++lines >= 600000L * fr) break; } te[nt++] = n; fclose(f); }
 	for (i = 0; i < nc; i++) pos[i] = ad[i] >> 4;
 	best = cost(1, 1L << 60); fprintf(stderr, "%d functions, %ld lines; now:", nc, n); for (i = 0; i < nt; i++) fprintf(stderr, " %ld", one[i] / fr); fprintf(stderr, " = %ld\n", best / fr);
 	{	static char gname[MAXC][64]; int m = 0;

@@ -24,7 +24,7 @@
 #define PER 128                 /* 27.7 kHz */
 #define BUFS 6
 #define BUFLEN (SID_MOST + 8)
-ULONG soft_gaps, soft_drops, soft_blocks, soft_time;
+ULONG soft_gaps, soft_drops, soft_blocks, soft_time, soft_queue[12];
 static struct MsgPort *port; static struct IOAudio *io[BUFS][4], *all; static UBYTE *chip; static int busy[BUFS], next, kind;       /* 1 Paula, 2 AHI */
 static short pcm[SID_MOST];
 
@@ -100,7 +100,7 @@ int soft_open(int ahi, int m)
 {
 	ULONG rate;
 	if (kind) return 1;
-	soft_gaps = soft_drops = soft_blocks = soft_time = 0;
+	soft_gaps = soft_drops = soft_blocks = soft_time = 0; memset(soft_queue, 0, sizeof soft_queue);
 	if (ahi) { if (!(rate = ahi_open())) return 0; kind = 2; silent = 0; }
 	else { if (!paula_open()) return 0; kind = 1; next = 0; memset(busy, 0, sizeof busy); rate = ((GfxBase->DisplayFlags & REALLY_PAL) ? 3546895 : 3579545) / PER; }
 	sid_open(rate, m); return 1;
@@ -123,6 +123,7 @@ void soft_frame(void)
 	if (!going) { volq_n = 0; return; }
 	ReadEClock(&e); t = e.ev_lo;
 	q = kind == 1 ? waiting() : ahi_waiting();
+	soft_queue[q > 11 ? 11 : q]++;
 	/* one to two frames of sound have to be waiting now */
 	trim = q > (kind == 1 ? 2 : 4) ? 1 : kind == 2 && q < 3 ? -1 : 0;
 	n = sid_make(C.clk, pcm, snd_volume, trim); volq_n = 0;
