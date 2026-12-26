@@ -12,6 +12,11 @@
 
 ## Later
 
+- [ ] RTG on a Radeon 9250 (Radeon.card 44.80): after four or five games the monitor
+      may stay black until a reset, the Workbench too, although the Amiga works and
+      the pictures are right in the memory of the card. Never on AGA. A program that
+      only opens and closes a 320x240 screen did it 20 times without failing, so look
+      at what else we do there: the pointer, the colours, the locks of the bitmap.
 - [ ] JiffyDOS as an option, "KERNAL: Original / JiffyDOS", with the ROM of the
       user (`JIFFYDOS.ROM`, 32 KB: BASIC, KERNAL and the two halves of the 1541).
       The KERNAL traps of `disk.c` are only for the original one, so with JiffyDOS
