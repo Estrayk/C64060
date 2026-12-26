@@ -235,13 +235,21 @@ void c64_reset(void)
 	C.cpu.s = 0x1ff; C.cpu.p = 0x24; C.cpu.halt = 0; C.cpu.irq = C.cpu.nmi = 0; C.nmi = C.nmi_old = 0; { u8 *v = C.ram + 0xfffc + C.cpu.rdmap[7]; C.cpu.pc = v[0] | v[1] << 8; } cpu6502_setp(&C.cpu);
 	memset(C.sid, 0, 32); C.evok = C.blok = 0;
 }
-int c64_init(const u8 *bas, const u8 *ker, const u8 *chr)
+/* As when it is switched on: nothing of the last program may be left. A reset is
+ * not enough, the KERNAL does not clear the memory */
+void c64_power(void)
 {
-	int i; memset(&C, 0, sizeof C); tables();
-	if (!(C.base = malloc(196608 + 512))) return 0;
-	C.ram = (u8 *)(((unsigned long)C.base + 255) & ~255UL); C.bas = bas; C.ker = ker; C.chr = chr;
+	u8 *base = C.base; const u8 *bas = C.bas, *ker = C.ker, *chr = C.chr; int i, test = C.testing;
+	memset(&C, 0, sizeof C); C.testing = test; tables(); C.base = base; C.bas = bas; C.ker = ker; C.chr = chr;
+	C.ram = (u8 *)(((unsigned long)base + 255) & ~255UL);
 	for (i = 0; i < 65536; i++) C.ram[i] = (i >> 7 & 1) ? 0xff : 0;
 	memset(C.ram + 65536, 0, 131072); memset(C.ram + 131072 + 0xd000, 2, 4096); memcpy(C.ram + 65536 + 0xa000, bas, 8192); memcpy(C.ram + 65536 + 0xd000, chr, 4096); memcpy(C.ram + 65536 + 0xe000, ker, 8192);
 	C.cart.type = -1; C.cpu.mem = C.ram; C.cpu.read = c64_read; C.cpu.write = c64_write; C.rnd = 1;
-	c64_reset(); return 1;
+	c64_reset();
+}
+int c64_init(const u8 *bas, const u8 *ker, const u8 *chr)
+{
+	memset(&C, 0, sizeof C);
+	if (!(C.base = malloc(196608 + 512))) return 0;
+	C.bas = bas; C.ker = ker; C.chr = chr; c64_power(); return 1;
 }

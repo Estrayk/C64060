@@ -81,6 +81,7 @@ struct sidev { u32 t; u8 reg, val; u16 pad; }; extern struct sidev sidq[SIDQ]; e
 #define VOLQ 2048       /* the volume goes apart: some programs talk with it */
 extern struct sidev volq[VOLQ]; extern int volq_n;
 extern struct c64 C; extern struct drive D15; extern struct buslines C15;
+void c64_power(void);             /* off and on; without disks nor cartridge */
 int  c64_init(const u8 *bas, const u8 *ker, const u8 *chr);
 void c64_reset(void);
 void c64_line(void);

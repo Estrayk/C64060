@@ -45,6 +45,20 @@ int main(int c, char **v)
 	if (c > 4 && !strcmp(v[2], "bench")) { int i, n = atoi(v[4]); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); }
 		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; scenes(); bench_frame(); memset(changed, 0, sizeof changed); }
 		printf("%u slow of %u\n", C.v.slow, C.v.frames * 312); return 0; }
+	if (c > 4 && !strcmp(v[2], "seq")) {    /* seq frames disk disk...: one after another, as the window does; the sum of the screen, for each one */
+		int i, k, n = atoi(v[3]);
+		for (k = 4; k < c; k++) {
+			u32 h = 0, x; static u8 pic[504 * 312];
+			C.disk.img = 0; drive_off(); D15.always = 0; cart_free();
+#ifndef NOPOWER
+			c64_power();
+#endif
+			c64_reset(); for (i = 0; i < 130; i++) bench_frame();
+			if (!start(v[k])) { printf("? %s\n", v[k]); continue; }
+			for (i = 0; i < n; i++) { C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; bench_frame(); }
+			for (x = 0; x < 65536; x++) h = h * 31 + C.ram[x];
+			printf("%-28.28s pc %04x ram %08x lines used %d\n", strrchr(v[k], '/') + 1, C.cpu.pc, h, C.v.den); (void)pic; fflush(stdout); }
+		return 0; }
 	if (c > 6 && !strcmp(v[2], "sound")) {  /* sound prg frames out rate: 16 bits, one channel */
 		int i, n = atoi(v[4]), r = atoi(v[6]); FILE *f = fopen(v[5], "wb"); static short o[SID_MOST]; C.testing = 0; if (!start(v[3])) return 1; C.sidon = 1; sidq_tail = sidq_head; volq_n = 0;
 		sid_open(r, getenv("NEW") != 0); sid_state(C.sid, C.clk);

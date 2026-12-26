@@ -274,7 +274,11 @@ int drive_on(void)
 	booted = 0; D.want = D.t; D.on = 1; D.last = c64_now(); awake(0);
 	return 1;
 }
-void drive_off(void) { drive_flush(); D.on = 0; if (D.awake) { D.awake = 0; bank(); } }
+void drive_off(void)            /* and nothing is kept: the next game finds it as new */
+{
+	const u8 *rom = D.rom; int was = D.awake;
+	drive_flush(); memset(&D, 0, sizeof D); D.rom = rom; D.loaded = -1; booted = 0; memset(&C15, 0, sizeof C15); if (was) bank();
+}
 
 /*---------------------------------------------------------------- disk.c talks to it */
 /* As the KERNAL would, but with the C64 stopped, and quicker */

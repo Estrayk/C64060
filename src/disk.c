@@ -327,4 +327,4 @@ void disk_autorun(void)
 void disk_start(void) { drive_boot(); memcpy(C.ram + 631, "L\xcf\"*\",8,1\r", 10); C.ram[198] = 10; D.autorun = 1; }
 /* what was being written goes to the image */
 void disk_eject_files(void) { closeall(); }
-void disk_eject(void) { drive_flush(); closeall(); role = opening = ncmd = 0; old.npath = 0; memset(&D, 0, sizeof D); bank(); }
+void disk_eject(void) { drive_flush(); closeall(); role = opening = ncmd = sa = stpos = stlen = 0; memset(&old, 0, sizeof old); fresh = 1; memset(&D, 0, sizeof D); bank(); }

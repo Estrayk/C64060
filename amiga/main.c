@@ -284,7 +284,7 @@ static int run(const char *path, int want, ULONG limit)
 	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
 	playing = path; C.v.show = 0; quit = paused = fast = 0; port = cfg.port; showcpu = cfg.meter; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
-	disk_out(); drive_off(); D15.always = 0; cart_free(); msgtime = newdisk = metered = ledtime = 0; memset(digits, 0, sizeof digits);
+	disk_out(); drive_off(); D15.always = 0; cart_free(); c64_power(); msgtime = newdisk = metered = ledtime = 0; memset(digits, 0, sizeof digits);
 	if (isdisk(z) && memcmp(prg, "C64 CART", 8)) {
 		if (!disk_in(path, prg, z)) { fail("This is not a disk image that I know."); return 20; }
 		c64_reset(); for (i = 0; i < 130; i++) frame();
