@@ -1,0 +1,201 @@
+Short:        Commodore 64 emulator, 68060, RTG and AGA
+Author:       Estrayk
+Uploader:     estrayk33@gmail.com
+Type:         misc/emu
+Version:      0.9
+Architecture: m68k-amigaos >= 3.1.0
+Requires:     68060, AGA or P96, C64 ROMs (not included)
+
+C64060 0.9
+==========
+
+C64060 is a Commodore 64 emulator written from scratch for the Amiga and
+the 68060. The 6510, most of the work of the VIC-II, the waveforms of the
+SID and the screen conversions are 68060 assembly. It needs no MMU and no
+FPU, and it does everything through the operating system.
+
+
+Features
+--------
+
+- PAL Commodore 64 at its real speed, 50 frames per second, however fast
+  the Amiga is.
+- RTG (P96) and AGA full screen.
+- Programs (.prg), disks (.d64, .d81) and cartridges (.crt).
+- Disks load at once. When a game brings its own fast loader, a complete
+  1541 takes over, with its own 6502, cycle by cycle.
+- Cartridges: normal ones, Ocean, Magic Desk, Dinamic, C64 Game System
+  and EasyFlash.
+- Raster effects, opened borders, sprites in the border, FLI...
+- Sound with the SID core of the Trinity cards, 6581 or 8580, or with a
+  SID made by the 68060, through Paula (14 bits) or AHI (16 bits).
+- Digitised voices.
+- What a game saves is kept on disk, without changing your files.
+- List of games: choose a drawer and play.
+- CPU load and frames per second in the border, with a light that blinks
+  when the disk is read.
+
+
+Tested on
+---------
+
+Everything has been developed and tested on a real Amiga 1200 with:
+
+- Mediator 1200TX
+- Trinity 1260 (68060)
+- ATI Radeon 9250 PCI
+
+
+Requirements
+------------
+
+- 68060 processor.
+- AmigaOS 3.1 or better.
+- AGA, or a graphics card with P96.
+- trinity.library, only for the SID of the Trinity.
+- ahi.device V4 or better, only for AHI sound.
+- The ROMs of the Commodore 64. They are not included and I can't send
+  them to you. No games are included either.
+
+
+Installation
+------------
+
+1. Copy the C64060 drawer wherever you like.
+2. Put these files in it, with these names:
+
+   basic.901226-01.bin           8192 bytes
+   kernal.901227-03.bin          8192 bytes
+   characters.901225-01.bin      4096 bytes
+
+   and, for the games that need a complete 1541:
+
+   1541-c000.325302-01.bin       8192 bytes
+   1541-e000.901229-05.bin       8192 bytes
+
+3. Put your games in a drawer called Games next to the program, or in
+   any other place and choose it later.
+
+
+The window
+----------
+
+Double-click the icon of C64060. On the left are the games, on the right
+how to play them.
+
+Drawer        Where the games are. Type it, or press "..." to choose it.
+              The drawers inside are searched too.
+List          Double-click a game to play it.
+Screen        Automatic: RTG if there is a P96 mode for it, or else AGA.
+              AGA: full screen on the AGA chipset.
+              RTG (P96): full screen on the graphics card.
+Joystick      The port of the C64 where it is. Most games want port 2.
+Sound         Off, SID of the Trinity, Paula or AHI. AHI uses the mode of
+              Unit 0 in the AHI preferences.
+SID           6581 (old) or 8580 (new). With Paula and AHI only the mixed
+              waveforms are different.
+Volume        From 0 to 15.
+Full 1541     When needed: the 1541 only works when a game brings its own
+              loader. Always: from the beginning, for a disk that doesn't
+              load the other way. It takes as long as on a real C64.
+CPU and FPS   Shows them in the border.
+Play          Plays the chosen game. F10 comes back to the list.
+Save          Keeps the drawer, the game and all the options.
+Quit          Leaves.
+
+Keys in the window:
+
+Cursor up/down      previous or next game
+Shift + up/down     one page
+Ctrl + up/down      first or last game
+Return or P         Play
+S                   Save
+Esc or Q            Quit
+
+
+Controls
+--------
+
+The joystick or CD32 pad goes in port 2 of the Amiga.
+Without one, the keypad does the same: 8, 2, 4 and 6 to move, 0 or Enter
+to fire.
+
+C64                      Amiga
+--------------------------------------------
+RUN/STOP                 Esc
+RESTORE                  Help
+CTRL                     Ctrl or Tab
+Commodore key            left Alt or left Amiga
+CLR/HOME                 Del
+
+F9            changes the joystick to the other port of the C64
+F10           leaves the game
+Keypad *      another disk
+Keypad (      shows or hides the CPU load, the FPS and the light
+Keypad )      full speed on and off
+
+
+Disks
+-----
+
+The first program of the disk is loaded and started by itself. When a
+game asks for another side, press * on the keypad and choose it.
+
+Your files are only read. If a game writes on its disk, or in its
+EasyFlash cartridge, a copy with the changes goes to the drawer Saves,
+next to the program, and that copy is used from then on. To go back to
+the original, delete it.
+
+
+Shell
+-----
+
+C64060 [FILE] <game> [AGA | RTG] [JOY1] [TRUEDRIVE]
+       [NOSOUND | PAULA | AHI] [SID8580] [VOLUME <n>]
+       [FRAMES <n>] [FAST]
+
+FILE          The game. Without it the window opens.
+AGA, RTG      Full screen on AGA or on the graphics card.
+JOY1          The joystick in port 1 of the C64.
+TRUEDRIVE     The complete 1541 from the beginning.
+NOSOUND       No sound.
+PAULA, AHI    The SID made by the 68060.
+SID8580       The new SID.
+VOLUME        From 0 to 15.
+FRAMES        Stops after so many frames and prints how fast it went.
+FAST          As fast as it can. To measure speed.
+
+What you don't say is taken from the saved options.
+
+Example:
+
+  Stack 65536
+  C64060 "Games/Wizball.crt" AGA PAULA
+
+
+Known limits
+------------
+
+- The SID made by the 68060 has no filters and no ring modulation: music
+  that depends on them sounds brighter than it should.
+- A few disks play an animation while their own loader works, and that is
+  too much for a 68060: Maniac Mansion goes slower during that part. The
+  cartridge versions have no such problem.
+- No .g64 disks, tapes, memory expansions (REU) or NTSC.
+
+
+License and credits
+-------------------
+
+C64060 is freeware, (c) 2026 Estrayk. You can use it and pass it on for
+free, as long as the archive stays complete and unchanged. It comes
+without any warranty: you use it at your own risk.
+
+Developed by Estrayk with the help of Claude (Anthropic).
+
+
+History
+-------
+
+0.9
+- First version.

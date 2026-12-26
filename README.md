@@ -43,7 +43,8 @@ the drawer and the game in `C64060.prefs`. From the Shell:
     C64060 [FILE] [AGA|RTG] [JOY1] [TRUEDRIVE] [NOSOUND|PAULA|AHI]
            [SID8580] [VOLUME 0-15] [FRAMES n] [FAST]
 
-The joystick or pad goes in the port of the Amiga for games. While playing:
+The joystick or pad goes in port 2 of the Amiga; the keypad does the same (8, 2, 4,
+6, and 0 or Enter to fire). While playing:
 
     F9                      joystick in port 1 or 2 of the C64
     F10                     back to the window
