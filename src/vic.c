@@ -217,7 +217,7 @@ static void cycle(void)
 	if (c == 57) { V.disp57 = V.disp; memcpy(sd, V.sdat, sizeof sd); }     /* 0 and 1 are read for the next line before this one is drawn */
 	if (c == 58 || c == 60 || c == 62) fetch((c - 58) >> 1); 
 	V.t++;
-	if (++V.cyc > 63) { apply(64); next37(); V.cyc = 1; V.nlog = V.done = 0; V.hard = V.log20 = C.vpre = C.vn17 = C.vn16 = C.vside = 0; V.exact = 0; V.dirty = 1; }
+	if (++V.cyc > 63) { apply(64); next37(); V.cyc = 1; V.nlog = V.done = 0; V.hard = V.log20 = C.vpre = C.vn17 = C.vn16 = C.vside = C.vop = 0; V.exact = 0; V.dirty = 1; }
 }
 
 
@@ -260,7 +260,16 @@ void vic_idle(void) { VP; if (!V.idle) { v_latch(zero40, zero40, cells, rep); V.
 void vic_latch(void) { VP; v_latch(V.cbuf, V.kbuf, cells, rep); V.latch = V.idle = 0; V.latch = 0; }
 
 /* the bitmap of this line: its second half can be the character ROM */
-static const u8 *bitmap(int r18) { VP; int a = V.vc * 8; return vptr((r18 & 8) << 10 | (a & 0x1000)) + (a & 0xfff) + V.rc; }
+static const u8 *bitmap(int r18)
+{ VP;
+	static u8 t[8][320]; static int k; int a = V.vc * 8, i;
+	if ((a & 0xfff) > 4096 - 320 && (a > 8192 - 320 || !(r18 & 8 || V.lbank & 0x4000))) {   /* in the middle of this row it goes to the character ROM, or back to 0 */
+		u8 *p = t[k = (k + 1) & 7];
+		for (i = 0; i < 40; i++) p[i * 8] = *vptr((r18 & 8) << 10 | ((V.vc + i) & 1023) << 3 | V.rc);
+		return p;
+	}
+	return vptr((r18 & 8) << 10 | (a & 0x1000)) + (a & 0xfff) + V.rc;
+}
 
 /*---------------------------------------------------------------- one line */
 /* for vicfast.asm: what was written before cycle 12, or 16, is there from the beginning */
@@ -270,9 +279,9 @@ void vic_pre(void)
 	b = in && !((R[0x11] ^ y) & 7);
 	for (i = k = 0; i < V.nlog; i++) {
 		int r = V.log[i].reg, v = V.log[i].val, c = V.log[i].cyc;
-		if (c > 11 && !(c < 16 && (r == 0x16 || r == 0x18 || r == BANK || (r == 0x11 && c < 14)))) { V.log[k++] = V.log[i]; continue; }      /* the first letter is drawn in cycle 16 */
+		if (c > 11 && !(c < 16 && (r >= 0x16 && r <= 0x18 || r == BANK || (r == 0x11 && c < 14)))) { V.log[k++] = V.log[i]; continue; }      /* the first letter is drawn in cycle 16 */
 		if (r == 0x11) { if (in && !((v ^ y) & 7)) b = 1; if (!((v ^ R[0x11]) & 0x78)) { R[0x11] = v; continue; } }
-		setreg(r, v, 0);
+		setreg(r, v, c);
 	}
 	if (b) V.display = 1;           /* a bad line, even if it is only for a while, shows characters */
 	V.nlog = k; C.vpre = 0;
@@ -356,29 +365,25 @@ int vic_fastline(void)
 		if (b) V.display = 1;
 	}
 	if (V.nlog) { apply(12); if (V.done) V.dirty = 1; }
-	if (V.vcbase > 960 && (V.display || isbadline())) {      /* the counter goes back to 0 in this row */
-		if (R[0x11] & 0x20) return 0;
-		for (i = V.done; i < V.nlog; i++) if (V.log[i].reg == 0x11 && (V.log[i].val & 0x20)) return 0;
-	}
-	if (V.vcbase > 0x200 - 40 && V.vcbase < 0x200 && !(V.lbank & V.bank << 14 & 0x4000) && ((R[0x11] | V.r[0x11]) & 0x20) && !(R[0x18] & V.r[0x18] & 8)) return 0;     /* the bitmap goes into the character ROM, in this row */
+	for (i = V.done; i < V.nlog && V.log[i].cyc < 16; i++) if (V.log[i].reg == 0x17) { setreg(0x17, V.log[i].val, V.log[i].cyc); V.log[i].reg = 0x1e; }    /* before sprites16() */
 	if (!V.raster) rastercheck(V.t0 + 1);
 	if (V.raster == 0x30 && !V.den) for (i = 0; i < V.nlog && V.log[i].cyc <= 15; i++) if (V.log[i].reg == 0x11 && (V.log[i].val & 0x10)) V.den = 1;
 	V.bad = isbadline(); scr = R[0x18]; sbank = V.lbank; if (V.bad) V.display = 1;
-	for (i = V.done; i < V.nlog && V.log[i].cyc <= 15; i++) {       /* before it reads the screen */
+	for (i = V.done; i < V.nlog && (V.log[i].cyc <= 15 || (V.log[i].cyc < 54 && !V.bad && V.display)); i++) {       /* before it reads the screen, or while it does */
 		int q = V.log[i].reg, w = V.log[i].val;
 		if (q == 0x11 && !V.bad && V.den && V.raster >= 0x30 && V.raster <= 0xf7 && (V.raster & 7) == (w & 7)) { V.bad = 1; V.display = 1; from = V.log[i].cyc + 1; }
 		else if (q == 0x11 && V.bad && ((V.raster ^ w) & 7)) { V.bad = 0; if (V.log[i].cyc == 14) V.rc = 0; }    /* it stops being one before it reads anything */
-		else if (q == 0x18 && V.log[i].cyc < 15) scr = w; else if (q == BANK && V.log[i].cyc < 15) sbank = w << 14;
+		else if (q == 0x18 && (V.log[i].cyc < 15 || !V.bad)) scr = w; else if (q == BANK && (V.log[i].cyc < 15 || !V.bad)) sbank = w << 14;
 	}
 	V.vc = V.vcbase;
 	if (V.bad) {
 		V.display = 1; if (from <= 14) V.rc = 0;
 		if (!V.mok || from > 12) {
 			u32 keep = V.lbank; const u8 *p; V.lbank = sbank; p = vptr((scr & 0xf0) << 6 | V.vcbase); V.lbank = keep;
-			if (from == 16) { u8 a = V.cbuf[0], k = V.kbuf[0]; memcpy(V.cbuf, p, 40); memcpy(V.kbuf, C.colram + V.vcbase, 40); V.cbuf[0] = a; V.kbuf[0] = k; }
-			else { memcpy(V.cbuf, p, 40); memcpy(V.kbuf, C.colram + V.vcbase, 40); }
-			if (V.vcbase > 984) for (i = 1024 - V.vcbase; i < 40; i++) if (i || from != 16) { V.cbuf[i] = p[i - 1024]; V.kbuf[i] = C.colram[V.vcbase + i - 1024]; }
-			for (i = from < 15 ? 0 : from - 15; i < from + 3 - 15; i++) { V.cbuf[i] = 0xff; V.kbuf[i] = C.ram[C.cpu.pc] & 15; }   /* it begins late: three cycles without the bus */
+			i = from < 16 ? 0 : from - 15;  /* it may begin in the middle: before that, the letters are the old ones */
+			memcpy(V.cbuf + i, p + i, 40 - i); memcpy(V.kbuf + i, C.colram + V.vcbase + i, 40 - i);
+			if (V.vcbase > 984) for (; i < 40; i++) if (V.vcbase + i > 1023) { V.cbuf[i] = p[i - 1024]; V.kbuf[i] = C.colram[V.vcbase + i - 1024]; }
+			for (i = from < 15 ? 0 : from - 15; i < from + 3 - 15 && i < 40; i++) { V.cbuf[i] = 0xff; V.kbuf[i] = (C.vop ? C.vop : C.ram[C.cpu.pc]) & 15; }   /* it begins late: three cycles without the bus */
 		}
 		V.latch = V.flatch = C.sumbad = 1;
 	}
@@ -463,7 +468,7 @@ int vic_fastline(void)
 	if (V.dma & 7) { fetch(0); if (V.nlog) apply(60); fetch(1); if (V.nlog) apply(62); fetch(2); }
 	if (V.raster == 0x30 && !V.den) for (i = 0; i < V.nlog; i++) if (V.log[i].reg == 0x11 && (V.log[i].val & 0x10)) V.den = 1;
 	if (V.den && V.raster >= 0x30 && V.raster <= 0xf7) for (i = V.done; i < V.nlog; i++) if (V.log[i].reg == 0x11 && V.log[i].cyc < 63 && !((V.log[i].val ^ V.raster) & 7)) V.display = 1;
-	if (V.nlog) { apply(64); V.nlog = V.done = 0; V.hard = V.log20 = C.vpre = C.vn17 = C.vn16 = C.vside = 0; }
+	if (V.nlog) { apply(64); V.nlog = V.done = 0; V.hard = V.log20 = C.vpre = C.vn17 = C.vn16 = C.vside = C.vop = 0; }
 	vertical(); next37(); V.bafrom = 99; V.t = V.t0 + 63; V.cyc = 1;
 	return 1;
 }
@@ -476,6 +481,7 @@ void vic_halt_c(u32 s, u32 e)
 	if (V.cyc == 1 || (s32)(s - V.t0) >= 74 || x < 12) return;
 	if (V.cyc == 2 && !V.exact && !V.always) {
 		if (x <= 54) {          /* only the characters of a bad line */
+			if (!C.vop) C.vop = 128 | (C.ram[C.cpu.pc] & 15);
 			u32 keep = V.lbank;
 			if (V.vcbase > 960 || !isbadline() || (V.r[0x11] ^ R[0x11]) & 7) return;
 			(void)i; V.lbank = V.bank << 14; memcpy(V.cbuf, vptr((V.r[0x18] & 0xf0) << 6 | V.vcbase), 40); memcpy(V.kbuf, C.colram + V.vcbase, 40);
@@ -567,18 +573,18 @@ void vic_write(int r, int v, u32 t)
 	if (r >= 0x2f || r == 0x13 || r == 0x14 || r == 0x1e || r == 0x1f || (d = v ^ V.r[r]) == 0) return;
 	logwrite(r, v, t); if (r < 16 && r & 1) { V.ysel[V.r[r]] &= ~(1 << (r >> 1)); V.ysel[v] |= 1 << (r >> 1); } V.r[r] = v; x = t - V.t0 + 1;
 	if (V.nlog && (r == 0x11 || (r >= 0x16 && r <= 0x18) || r < 0x20 && x >= 54 || r >= 0x25 && x >= 54)) {
-		if (x > 0 && V.cyc == 2 && x < 16 && (x < 12 || r == 0x16 || ((V.r[0x11] ^ V.raster) & 7 && (r == 0x18 || (r == 0x11 && x < 14))))) C.vpre = 1; else if (r == 0x17 && x > 15 && x < 55) C.vn17++; else if (x > 15 && x < 64 && V.shadow && V.cyc == 2 && (r == 0x16 || (r == 0x11 && x > 54)
+		if (x > 0 && V.cyc == 2 && x < 16 && (x < 12 || r == 0x16 || r == 0x17 || ((V.r[0x11] ^ V.raster) & 7 && (r == 0x18 || (r == 0x11 && x < 14))))) C.vpre = 1; else if (r == 0x17 && x > 15 && x < 55) C.vn17++; else if (x > 15 && x < 64 && V.shadow && V.cyc == 2 && (r == 0x16 || (r == 0x11 && x > 54)
 			|| (r == 0x18 && (x > 54 ? x < 58 || !((V.dma | (V.ylin[V.raster & 255] & V.r[0x15])) & 7) : !V.den || (V.r[0x11] ^ V.raster) & 7)))) C.vn16++; else V.hard = 1; }
 	/* what fastline() can not do in the middle of a line */
 	if (r == 0x11) {
 		int y = V.raster, o = v ^ d;
 		if (V.cyc != 1 && x < 58 && y >= 0x2f && y <= 0xfb) {
 			if (((d & 0x18) && (y == 51 || y == 55 || y == 247 || y == 251)) || ((d & 0x10) && y == 0x30)) V.exact = 1;
-			if (x < 55 && V.den && y >= 0x30 && y <= 0xf7 && (((y & 7) == (o & 7) && x > 14) || ((y & 7) == (v & 7) && x > 15 && x < 54))) V.exact = 1;     /* it stops being a bad line, or it begins too late */
+			if (x < 55 && V.den && y >= 0x30 && y <= 0xf7 && (((y & 7) == (o & 7) && x > 14) || ((y & 7) == (v & 7) && x > 15 && (!V.display || (x < 54 && V.raster == 0x30))))) V.exact = 1;     /* it stops being a bad line, or it begins too late */
 		}
 		if (d & 0x80) { rastercheck(t + 1); c64_resched(); }
 		else if (d & 0x17) c64_busresched();
 	}
 	else if (r == 0x18) { if (x < 57) pointers(x); }
-	else if (r <= 0x17) { if (r == 0x17 && x <= 15 && V.dma) V.exact = 1; if (r != 0x10 && r != 0x16 && !(r == 0x17 && x > 15) && !(r < 16 && !(r & 1))) c64_busresched(); }
+	else if (r <= 0x17) { if (r != 0x10 && r != 0x16 && !(r == 0x17 && x > 15) && !(r < 16 && !(r & 1))) c64_busresched(); }
 }

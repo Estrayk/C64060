@@ -1039,6 +1039,7 @@ f2:	addq.l	#1,a2
 	bne.b	f1
 	move.b	d4,VENDS(a5)
 fin:	moveq	#LCYC,d0
+	clr.b	VOP(a5)
 	tst.b	VLATE(a5)
 	beq.b	fin2
 	clr.b	VLATE(a5)
