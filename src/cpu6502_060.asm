@@ -2304,9 +2304,7 @@ op_6c:	move.w	(a2),d7			; JMP (abs), with the page wrap bug
 	ror.w	#8,d7
 	ifeq	MEM_MODE-3
 	cmp.w	#RDLO,d7
-	bcs.s	jm1
-	bsr.w	PCBANK
-jm1:
+	bcc.w	jmio
 	endif
 	move.b	(a5,d7.l),d0
 	addq.b	#1,d7
@@ -2323,6 +2321,22 @@ jm1:
 	moveq	#0,d0
 	moveq	#0,d7
 	NEXT	5
+	ifeq	MEM_MODE-3
+jmio:	move.l	d7,-(sp)		; the address may be in the I/O: two timers
+	moveq	#4,d0
+	bsr.w	HWREAD
+	move.l	(sp)+,d0
+	move.l	d7,-(sp)
+	move.l	d0,d7
+	addq.b	#1,d7
+	moveq	#1,d0
+	bsr.w	HWREAD
+	lsl.w	#8,d7
+	or.l	(sp)+,d7
+	ROMCHK
+	lea	(a5,d7.l),a2
+	bra.w	SLOWNEXT
+	endif
 
 UNDG	macro				; op, zp, zpx, abs, absx, absy, indx, indy
 \2:	M_ZP	\1,5
