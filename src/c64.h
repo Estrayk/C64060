@@ -73,7 +73,8 @@ struct c64 {
 	u8 ddr, port, float_; int exitcode, testing; /* -1: running; testing: $D7FF ends it */
 	u8 nmi; u32 nmi_t; u8 nmi_old;
 	u8 keys[8], joy1, joy2, restore; struct cia c1, c2; struct vic v; u8 sid[32]; u32 rnd; int sidon;
-	u8 vn16, vside, vmb, vlate, vl16, vpad;  /* writes to $D016 after cycle 15: 1 + 2 = a border at the left, 4 = at the right; if it stays closed; the last value, for the next line */
+	u8 vn16, vside, vmb, vlate;     /* writes that vic_sides() has to see; 1 + 2 = a border at the left, 4 = at the right; if it stays closed; 1 = $D016, 2 = $D011, 4 = $D018 for the next line, 8 = is it a bad line at the end? */
+	u8 vl16, vl11, vl18, vb11, sumbad, vlb;         /* the values (16 = the bank, vlb); the sum of the row is not done */
 	u8 vpre, vn17, vm17, vv17;      /* the log of the VIC has: writes before cycle 12; simple ones to $D017, and what they do */
 };
 extern u32 disk_busy;   /* it counts what is read and written, for a light */

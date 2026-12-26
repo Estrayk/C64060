@@ -251,11 +251,10 @@ void vic_setup(void)
 	int i; vl.tab = tab[0]; vl.lat = cells; vl.fgm = fg + 4; vl.rep = rep; vl.dst = lbuf; V.bord = vl.bord = rep[R[0x20] & 15]; for (i = 0; i < 4; i++) vl.bg[i] = rep[R[0x21 + i] & 15];
 	vl.r11 = R[0x11]; vl.r16 = R[0x16]; v_modes(&vl); V.xs = R[0x16] & 7; V.wide = R[0x16] & 8;
 	V.fontbase = vptr((R[0x18] & 14) << 10); V.bmpbase = vptr((R[0x18] & 8) << 10);
-	{ const u8 *g = R[0x11] & 0x20 ? V.bmpbase + 1 : V.fontbase; if (g != V.sigbase) { V.sigbase = g; vic_rowsum(); } }       /* in the middle of a row */
+	{ const u8 *g = R[0x11] & 0x20 ? V.bmpbase + 1 : V.fontbase; if (g != V.sigbase) { V.sigbase = g; C.sumbad = 1; } }       /* in the middle of a row */
 	 V.sprbase = vptr((R[0x18] & 0xf0) << 6 | 0x3f8); V.dirty = 0;
 	V.idleptr = vptr(R[0x11] & 0x40 ? 0x39ff : 0x3fff); V.vcmax = (R[0x11] & 0x20) && !(R[0x18] & 8) && !(V.lbank & 0x4000) ? 472 : 960;   /* the bitmap would go into the ROM */
-	vic_lut();
-	vic_key();
+	V.lutmode = -1; V.keybad = 1;   /* they are done when somebody asks for them */
 }
 void vic_idle(void) { VP; if (!V.idle) { v_latch(zero40, zero40, cells, rep); V.idle = 1; } V.idleval = *V.idleptr; memset(idle8, V.idleval, 8); memset(idle320, V.idleval, 320); }
 void vic_latch(void) { VP; v_latch(V.cbuf, V.kbuf, cells, rep); V.latch = V.idle = 0; V.latch = 0; }
@@ -271,30 +270,58 @@ void vic_pre(void)
 	b = in && !((R[0x11] ^ y) & 7);
 	for (i = k = 0; i < V.nlog; i++) {
 		int r = V.log[i].reg, v = V.log[i].val, c = V.log[i].cyc;
-		if (c > 11 && !(c < 16 && (r == 0x16 || r == 0x18 || (r == 0x11 && c < 14)))) { V.log[k++] = V.log[i]; continue; }      /* the first letter is drawn in cycle 16 */
+		if (c > 11 && !(c < 16 && (r == 0x16 || r == 0x18 || r == BANK || (r == 0x11 && c < 14)))) { V.log[k++] = V.log[i]; continue; }      /* the first letter is drawn in cycle 16 */
 		if (r == 0x11) { if (in && !((v ^ y) & 7)) b = 1; if (!((v ^ R[0x11]) & 0x78)) { R[0x11] = v; continue; } }
 		setreg(r, v, 0);
 	}
 	if (b) V.display = 1;           /* a bad line, even if it is only for a while, shows characters */
 	V.nlog = k; C.vpre = 0;
 }
+/* the graphics from the middle of a line on, with the bank and the $D018 of then; an idle line shows the same byte all along */
+static int newptrs(int np, int m18)
+{ VP;
+	static u8 a[8][8], b[8][320]; int v;
+	if (V.display) { ptrs[np] = vptr((m18 & 14) << 10) + V.rc; ptrs[np + 1] = bitmap(m18); return np + 2; }
+	v = *vptr(R[0x11] & 0x40 ? 0x39ff : 0x3fff); np >>= 1; memset(a[np], v, 8); memset(b[np], v, 320); np *= 2;
+	ptrs[np] = a[np >> 1]; ptrs[np + 1] = b[np >> 1]; return np + 2;
+}
 /* The border at the sides, if it was open or $D016 is written. What it does in
- * the window: the first or the last 7 or 9 pixels. The sides are not seen */
+ * the window: the first or the last 7 or 9 pixels. The sides are not seen. And
+ * what is written when the window is over, for the next line; and other letters
+ * from the middle of the line on */
 void vic_sides(void)
 { VP;
-	int i, k = 0, v = R[0x16], wl = v & 8, w55 = wl, w57 = wl, nogfx = !V.show && !V.disp;
-	C.vlate = 0;
+	int i, k = 0, v = R[0x16], wl = v & 8, w55 = wl, w57 = wl, nogfx = !V.show && !V.disp, m18 = R[0x18], np = 0; u32 keep = V.lbank;
+	C.vlate = 0; V.vc = V.vcbase;
 	if (C.vn16) {
 		for (i = 0; i < V.nlog; i++) {
-			int c = V.log[i].cyc, w = V.log[i].val;
-			if (V.log[i].reg != 0x16) { V.log[k++] = V.log[i]; continue; }
-			if (c < 17) wl = w & 8; if (c < 55) w55 = w & 8; if (c < 57) w57 = w & 8;
-			if (nogfx || c > 54 || !((v ^ w) & 0x17)) { C.vlate = 1; C.vl16 = w; } else { V.log[k++] = V.log[i]; C.vlate = 0; }
-			v = w;
+			int c = V.log[i].cyc, w = V.log[i].val, r = V.log[i].reg;
+			if (r == 0x11) { C.vlate |= 2; C.vl11 = w; if (c < 58) { C.vlate |= 8; C.vb11 = w; } }
+			else if (r == 0x18 || r == BANK) {
+				int o = m18;
+				if (r == 0x18) { C.vlate |= 4; C.vl18 = m18 = w; } else { C.vlate |= 16; C.vlb = w; V.lbank = w << 14; }
+				if (!nogfx && c < 55 && (r == BANK || (V.display && (w ^ o) & 14)) && np < 16) { V.log[k].cyc = c; V.log[k++].reg = 0x12; np = newptrs(np, m18); }
+			}
+			else if (r == 0x16) {
+				if (c < 17) wl = w & 8; if (c < 55) w55 = w & 8; if (c < 57) w57 = w & 8;
+				if (nogfx || c > 54 || !((v ^ w) & 0x17)) { C.vlate |= 1; C.vl16 = w; } else { V.log[k++] = V.log[i]; C.vlate &= ~1; }
+				v = w;
+			}
+			else V.log[k++] = V.log[i];
 		}
-		V.nlog = k; C.vn16 = 0;
+		V.nlog = k; C.vn16 = 0; vl.ptrs = ptrs; V.lbank = keep;
 	}
 	C.vside = 1 | (V.mborder && !wl ? 2 : 0) | (w55 ? 0 : 4); C.vmb = !w55 || w57;
+}
+void vic_late(void)
+{ VP;
+	int f = C.vlate; C.vside = C.vlate = 0; V.mborder = C.vmb;
+	if (f & 1 && R[0x16] != C.vl16) { R[0x16] = C.vl16; V.dirty = 1; }
+	if (f & 8) { int y = V.raster; V.bad = V.den && y >= 0x30 && y <= 0xf7 && !((C.vb11 ^ y) & 7); }
+	if (f & 2) { if ((R[0x11] ^ C.vl11) & 0x78) V.dirty = 1; R[0x11] = C.vl11; }
+	if (f & 16) { V.lbank = C.vlb << 14; V.dirty = 1; }
+	if (f & 4) R[0x18] = C.vl18;
+	if (f & 20) { V.dirty = 1; V.sprbase = vptr((R[0x18] & 0xf0) << 6 | 0x3f8); }
 }
 void vic_edges(void)
 { VP;
@@ -348,7 +375,7 @@ int vic_fastline(void)
 			if (V.vcbase > 984) for (i = 1024 - V.vcbase; i < 40; i++) if (i || from != 16) { V.cbuf[i] = p[i - 1024]; V.kbuf[i] = C.colram[V.vcbase + i - 1024]; }
 			for (i = from < 15 ? 0 : from - 15; i < from + 3 - 15; i++) { V.cbuf[i] = 0xff; V.kbuf[i] = C.ram[C.cpu.pc] & 15; }   /* it begins late: three cycles without the bus */
 		}
-		V.latch = V.flatch = 1; vic_rowsum();
+		V.latch = V.flatch = C.sumbad = 1;
 	}
 	if (V.dma) sprites16();
 	/* v_line() draws the 48 cells of cycles 13 to 60; it counts one less */
@@ -385,8 +412,8 @@ int vic_fastline(void)
 					int r = V.log[i].reg, w = V.log[i].val;
 					if (r == 0x18 || r == BANK) {
 						if (r == 0x18) m18 = w; else V.lbank = w << 14;
-						if (!V.display || np > 14 || V.log[i].cyc > 55) continue;
-						ptrs[np++] = vptr((m18 & 14) << 10) + V.rc; ptrs[np++] = bitmap(m18); r = 0x12;
+						if ((!V.display && r == 0x18) || np > 14 || V.log[i].cyc > 55) continue;
+						np = newptrs(np, m18); r = 0x12;
 					} else if (!(r == 0x11 || r == 0x16 || (r >= 0x20 && r <= 0x24))) continue;
 					wl[n].cyc = V.log[i].cyc + (r != 0x20); wl[n].reg = r; wl[n].val = w; n++;
 				}
@@ -512,7 +539,18 @@ static void pointers(int x)
 	if (V.cyc == 1 || y < 0x30 || y > 0xfb) return;
 	if (V.den && y <= 0xf7 && (y & 7) == (V.r[0x11] & 7) && x > 13 && x < 55) V.exact = 1;
 }
-void vic_bank(int bank, u32 t) { VP; if (bank != V.bank) { logwrite(BANK, bank, t); V.hard = 1; if (t - V.t0 < 57) { pointers(t - V.t0 + 1); if (!V.display && !(V.vborder && V.raster != 51 && V.raster != 55)) V.exact = 1; } V.bank = bank; }       /* (behind the border there is nothing to see) */ }
+void vic_bank(int bank, u32 t)
+{ VP;
+	int x, nobad;
+	if (bank == V.bank) return;
+	logwrite(BANK, bank, t); x = t - V.t0 + 1;
+	nobad = !V.den || (V.r[0x11] ^ V.raster) & 7;
+	if (x > 0 && V.cyc == 2 && x < 16 && (x < 12 || nobad)) C.vpre = 1;
+	else if (V.cyc == 2 && x > 15 && x < 64 && V.shadow && (x > 54 ? x < 58 || !((V.dma | (V.ylin[V.raster & 255] & V.r[0x15])) & 7) : nobad)) C.vn16++;
+	else V.hard = 1;
+	if (x < 58) pointers(x);
+	V.bank = bank;
+}
 
 void vic_write(int r, int v, u32 t)
 { VP;
@@ -523,7 +561,8 @@ void vic_write(int r, int v, u32 t)
 	if (r >= 0x2f || r == 0x13 || r == 0x14 || r == 0x1e || r == 0x1f || (d = v ^ V.r[r]) == 0) return;
 	logwrite(r, v, t); if (r < 16 && r & 1) { V.ysel[V.r[r]] &= ~(1 << (r >> 1)); V.ysel[v] |= 1 << (r >> 1); } V.r[r] = v; x = t - V.t0 + 1;
 	if (V.nlog && (r == 0x11 || (r >= 0x16 && r <= 0x18) || r < 0x20 && x >= 54 || r >= 0x25 && x >= 54)) {
-		if (x > 0 && V.cyc == 2 && x < 16 && (x < 12 || r == 0x16 || ((V.r[0x11] ^ V.raster) & 7 && (r == 0x18 || (r == 0x11 && x < 14))))) C.vpre = 1; else if (r == 0x17 && x > 15 && x < 55) C.vn17++; else if (r == 0x16 && x > 15 && x < 64 && V.shadow && V.cyc == 2) C.vn16++; else V.hard = 1; }
+		if (x > 0 && V.cyc == 2 && x < 16 && (x < 12 || r == 0x16 || ((V.r[0x11] ^ V.raster) & 7 && (r == 0x18 || (r == 0x11 && x < 14))))) C.vpre = 1; else if (r == 0x17 && x > 15 && x < 55) C.vn17++; else if (x > 15 && x < 64 && V.shadow && V.cyc == 2 && (r == 0x16 || (r == 0x11 && x > 54)
+			|| (r == 0x18 && (x > 54 ? x < 58 || !((V.dma | (V.ylin[V.raster & 255] & V.r[0x15])) & 7) : !V.den || (V.r[0x11] ^ V.raster) & 7)))) C.vn16++; else V.hard = 1; }
 	/* what fastline() can not do in the middle of a line */
 	if (r == 0x11) {
 		int y = V.raster, o = v ^ d;

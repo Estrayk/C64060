@@ -10,7 +10,7 @@
 	xdef	_c64_write
 	xdef	_vic_rowsum
 	xref	_c64_rd,_c64_wr,_vic_idle,_vic_flatch,_vic_key,_vic_lut,_v_lutN,_v_lutS,_v_lutC,_v_lutT
-	xref	_vic_pre,_vic_take17,_vic_sides,_vic_edges
+	xref	_vic_pre,_vic_take17,_vic_sides,_vic_edges,_vic_late
 	xref	_C,_vic_sync_c,_vic_halt_c,_vic_fastline,_vic_setup,_vic_latch
 	xref	_vic_sprsetup,_vic_touch,_vic_hit,_vic_raise,_v_line,_v_sprite,_v_diff
 	include	"offs.i"
@@ -411,7 +411,7 @@ cp2:	move.l	(a0)+,(a1)+
 	move.l	(a0)+,(a1)+
 	subq.l	#1,d1
 	bpl.b	cp2
-ln5s:	bsr.w	rowsum
+ln5s:	st	SUMBAD(a5)
 ; cycle 16: the counters of the sprites
 ln6:	moveq	#0,d3
 	move.b	VDMA(a5),d3
@@ -469,7 +469,11 @@ dr00:
 	tst.l	VKEYBAD(a5)
 	beq.b	sg1
 	jsr	_vic_key
-sg1:	move.l	VRC(a5),d3
+sg1:	tst.b	SUMBAD(a5)
+	beq.b	sg1b
+	clr.b	SUMBAD(a5)
+	bsr.w	rowsum
+sg1b:	move.l	VRC(a5),d3
 	ror.l	#4,d3
 	move.l	VROWSIG(a5),d0
 	eor.l	d0,d3
@@ -718,7 +722,11 @@ ml3:	subq.l	#1,d1
 	bra.w	dr1c
 ml4:	moveq	#-10,d3
 	cmp.l	d3,d2			; $D016
+	beq.b	ml5
+	moveq	#-14,d3
+	cmp.l	d3,d2			; other letters: see vic_sides
 	bne.b	ml3
+ml5:
 	add.l	#$10000,d0
 	bra.b	ml2
 ; and after the line: what was written is there now.
@@ -742,6 +750,8 @@ ul1:	move.w	(a0)+,d0
 	bra.b	ul2
 ul4:	cmp.b	#16,d2
 	bcs.b	ul5
+	cmp.b	#$12,d2
+	beq.b	ul6			; not a register
 	cmp.b	#$16,d2
 	bne.b	ul3
 	moveq	#7,d3
@@ -770,7 +780,7 @@ ul5:
 	bra.b	ul2
 ul3:	clr.l	VSPROK(a5)
 ul2:	move.b	d0,(a1,d2.l)
-	subq.l	#1,d1
+ul6:	subq.l	#1,d1
 	bne.b	ul1
 	move.l	d1,VNLOG(a5)
 	move.l	d1,VDONE(a5)
@@ -827,16 +837,8 @@ post:	tst.b	VN17(a5)
 	move.b	VV17(a5),VLR+$17(a5)
 po0:	tst.b	VSIDE(a5)
 	beq.b	po0b
-	clr.b	VSIDE(a5)
-	move.b	VMB(a5),VMBORDER(a5)
-	tst.b	VLATE(a5)
-	beq.b	po0b
-	move.b	VL16(a5),d0
-	cmp.b	VLR+$16(a5),d0
-	beq.b	po0b
-	move.b	d0,VLR+$16(a5)
-	moveq	#1,d0
-	move.l	d0,VDIRTY(a5)
+	jsr	_vic_late
+	move.l	VBAD(a5),d6
 po0b:	moveq	#0,d1
 	move.b	d7,d1
 	move.b	VDMA(a5),d2
