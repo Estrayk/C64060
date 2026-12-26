@@ -49,7 +49,7 @@ Everything has been developed and tested on a real Amiga 1200 with:
 Requirements
 ------------
 
-- 68060 processor.
+- 68060 processor 100 MHz.
 - AmigaOS 3.1 or better.
 - AGA, or a graphics card with P96.
 - trinity.library, only for the SID of the Trinity.
