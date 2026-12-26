@@ -1,0 +1,1 @@
+void NewList(struct List *);

@@ -27,6 +27,7 @@
 #include <clib/alib_protos.h>
 #include "../src/c64.h"
 #include "sound.h"
+#include "cards.h"
 #include "soft.h"
 
 #include "ui.h"
@@ -36,8 +37,8 @@ int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
 static ULONG tick(void) { struct EClockVal e; efreq = ReadEClock(&e); return e.ev_lo; }
@@ -274,7 +275,7 @@ void prof_start(void); void prof_stop(void);
 static int run(const char *path, int want, ULONG limit)
 {
 	static UBYTE *rom[3]; static const char *names[] = { "PROGDIR:basic.901226-01.bin", "PROGDIR:kernal.901227-03.bin", "PROGDIR:characters.901225-01.bin" };
-	UBYTE *prg; LONG z, a; int i, skip = 0; int warned = 0, nsec = 0; static UWORD sec[128]; ULONG sent = 0, ss[16], n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0, mb = 0, mn = 0, md = 0, mt = 0, sb[16], sn[16];
+	UBYTE *prg; LONG z, a; int i, skip = 0; int warned = 0, gone = 0, nsec = 0; static UWORD sec[128]; ULONG sent = 0, ss[16], n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0, mb = 0, mn = 0, md = 0, mt = 0, sb[16], sn[16];
 	for (i = 0; i < 3; i++) if (!rom[i] && !(rom[i] = load(names[i], &z))) { char b[200]; sprintf(b, "I need this file next to the program:\n%s", names[i] + 8); fail(b); return 20; }
 	if (!D15.rom) {         /* the ROM of the drive is in two chips; without it, only the disks that use the KERNAL */
 		static UBYTE dos[16384]; UBYTE *a1 = load("PROGDIR:1541-c000.325302-01.bin", &z), *a2 = 0;
@@ -305,7 +306,7 @@ static int run(const char *path, int want, ULONG limit)
 	memset(sb, 0, sizeof sb); memset(sn, 0, sizeof sn); memset(ss, 0, sizeof ss); C.v.shadow = shadow[0]; C.v.changed = dirty; C.v.top = top; C.v.height = height;
 	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
 	C.v.slow = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } t0 = due = mt = tick();
-	if (cfg.sound) { snd_volume = cfg.volume; if (snd_open(efreq, cfg.sid8580, cfg.sound)) snd_start(); else if (!limit) message(cfg.sound == SND_TRINITY ? "NO SOUND: I NEED A TRINITY" : cfg.sound == SND_AHI ? "NO SOUND: CAN'T OPEN AHI" : "NO SOUND: PAULA IS IN USE"); }
+	if (cfg.sound) { snd_volume = cfg.volume; if (snd_open(efreq, cfg.sid8580, cfg.sound)) snd_start(); else if (!limit) message(cfg.sound != SND_AHI && cfg.sound != SND_PAULA ? card_why : cfg.sound == SND_AHI ? "NO SOUND: CAN'T OPEN AHI" : "NO SOUND: PAULA IS IN USE"); }
 	while (!quit) {
 		ULONG x;
 #ifdef PROF
@@ -313,6 +314,7 @@ static int run(const char *path, int want, ULONG limit)
 #endif
 		input();
 		if (newdisk) { snd_stop(); change_disk(); snd_start(); due = mt = tick(); mb = mn = md = 0; }
+		if (card_gone && !gone) { gone = 1; message("THE SID CARD WAS UNPLUGGED"); }
 		if (C.disk.needs && !warned) { warned = 1; message("THIS GAME NEEDS THE 1541 ROM"); }
 		if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) break;
 		if (paused && !limit) { snd_stop(); WaitPort(win->UserPort); snd_start(); due = mt = tick(); mb = mn = md = 0; continue; }
@@ -343,8 +345,9 @@ static int run(const char *path, int want, ULONG limit)
 	close_display(); flash_save(path); disk_out();
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
-	if (limit && cfg.sound > 1) { printf("  SID by software: %lu.%02lu%%, %lu blocks, %lu gaps, %lu drops\n", soft_time / (n * step / 100), soft_time / (n * step / 10000) % 100, soft_blocks, soft_gaps, soft_drops); printf("  queue:"); for (i = 0; i < 12; i++) printf(" %lu", soft_queue[i]); printf("\n"); }
+	if (limit && (cfg.sound == SND_PAULA || cfg.sound == SND_AHI)) { printf("  SID by software: %lu.%02lu%%, %lu blocks, %lu gaps, %lu drops\n", soft_time / (n * step / 100), soft_time / (n * step / 10000) % 100, soft_blocks, soft_gaps, soft_drops); printf("  queue:"); for (i = 0; i < 12; i++) printf(" %lu", soft_queue[i]); printf("\n"); }
 	else if (limit) printf("  sound: %u writes, %u interrupts, %u late, %u frames of voices, %u gaps\n", snd_events, snd_ints, snd_late, snd_digi, snd_gaps);
+	if (limit && cfg.sound >= SND_PICO) printf("  card: %u transfers, %u bytes, %u errors, %u gaps, %u late, ahead %lu ms\n", card_sent, card_bytes, card_errors, card_gaps, card_late, card_ahead / (efreq / 1000));
 	if (limit) { printf("  each second (* 1541):"); for (i = 0; i < nsec; i++) printf(" %d%s", sec[i] & 0x7fff, sec[i] & 0x8000 ? "*" : ""); printf("\n"); }
 	return 0;
 }
@@ -378,6 +381,10 @@ int main(int argc, char **argv)
 	if (arg[A_NOSOUND]) cfg.sound = SND_OFF;
 	if (arg[A_PAULA]) cfg.sound = SND_PAULA;
 	if (arg[A_AHI]) cfg.sound = SND_AHI;
+	if (arg[A_ASID]) cfg.sound = SND_ASID;
+	if (arg[A_PICO]) cfg.sound = SND_PICO;
+	if (arg[A_BLASTER]) cfg.sound = SND_BLASTER;
+	if (arg[A_LOG]) card_report();
 	if (arg[A_8580]) cfg.sid8580 = 1;
 	if (arg[A_VOLUME]) { LONG v = *(LONG *)arg[A_VOLUME]; cfg.volume = v < 0 ? 0 : v > 15 ? 15 : v; }
 	if (arg[A_FILE]) { strncpy(path, (char *)arg[A_FILE], sizeof path - 1); direct = 1; }
@@ -388,6 +395,7 @@ int main(int argc, char **argv)
 	if (direct) rc = run(path, cfg.display, arg[A_FRAMES] ? *(LONG *)arg[A_FRAMES] : 0);
 	else while (ui_choose()) run(cfg.game, cfg.display, 0);
 	ui_close(); ask(0, 0);
+	if (card_log) { BPTR f = Open((STRPTR)arg[A_LOG], MODE_NEWFILE); if (f) { Write(f, card_log, card_logn); Close(f); } FreeVec(card_log); }
 	if (AslBase) CloseLibrary(AslBase);
 	if (LowLevelBase) CloseLibrary(LowLevelBase);
 	if (rd) FreeArgs(rd);

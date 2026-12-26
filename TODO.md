@@ -6,6 +6,8 @@
 - [ ] Listen to the SID by software, through Paula and AHI (also the voice of
       Impossible Mission).
 - [ ] Save a game in a real EasyFlash cartridge, leave and load it again.
+- [ ] AmigaSID, USBSID-Pico and SIDBlaster-USB: nobody has heard them yet. See
+      `test/cards.sh`, and the reports made with `SIDLOG`.
 - [ ] Version 1.0 and the final archive for Aminet.
 
 ## Later

@@ -82,7 +82,14 @@ int main(int c, char **v)
 		int i, n = atoi(v[4]), r = atoi(v[6]); FILE *f = fopen(v[5], "wb"); static short o[SID_MOST]; C.testing = 0; if (!start(v[3])) return 1; C.sidon = 1; sidq_tail = sidq_head; volq_n = 0;
 		sid_open(r, getenv("NEW") != 0); sid_state(C.sid, C.clk);
 		for (i = 0; i < n; i++) { int k; C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; if (getenv("NOKEYS")) { C.joy2 = 255; memset(C.keys, 0, 8); }
-			bench_frame(); k = sid_make(C.clk, o, 15, 0); volq_n = 0; fwrite(o, 2, k, f); }
+			bench_frame();
+			if (getenv("SIDDUMP")) {        /* what it writes in the SID, for cards.c */
+				static FILE *g; static u32 was; u32 h[4], j; if (!g) { g = fopen(getenv("SIDDUMP"), "wb"); was = C.clk - 19656; }
+				h[0] = was; h[1] = C.clk; h[2] = sidq_head - sidq_tail; h[3] = volq_n; was = C.clk; fwrite(h, 4, 4, g);
+				for (j = sidq_tail; j != sidq_head; j++) fwrite(&sidq[j & (SIDQ - 1)], 8, 1, g);
+				fwrite(volq, 8, volq_n, g); fflush(g);
+			}
+			k = sid_make(C.clk, o, 15, 0); volq_n = 0; fwrite(o, 2, k, f); }
 		fclose(f); return 0; }
 	if (c > 7 && !strcmp(v[2], "film")) {   /* film prg from to out always: the shadow of each frame, as on the Amiga */
 		int i, a = atoi(v[4]), n = atoi(v[5]); FILE *f = fopen(v[6], "wb"); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } C.v.always = atoi(v[7]); C.single = getenv("BATCH") == 0;

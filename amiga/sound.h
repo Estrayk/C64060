@@ -1,6 +1,6 @@
 /* sound.h */
-enum { SND_OFF, SND_TRINITY, SND_PAULA, SND_AHI };
-int  snd_open(unsigned long eclock, int m8580, int how); void snd_close(void);   /* 0 = it can't */
+enum { SND_OFF, SND_TRINITY, SND_PAULA, SND_AHI, SND_ASID, SND_PICO, SND_BLASTER, SND_COUNT };      /* saved by number */
+int  snd_open(ULONG eclock, int m8580, int how); void snd_close(void);   /* 0 = it can't */
 int  snd_trinity(void);          /* is there one? */
 void snd_start(void); void snd_stop(void); void snd_silence(void);
 void snd_frame(unsigned int cycle, unsigned int eclock);
