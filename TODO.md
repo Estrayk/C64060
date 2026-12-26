@@ -12,6 +12,8 @@
 
 ## Later
 
+- [ ] REU: the demos in NUFLI (BluREU, BluREU 3D, Haunebu II) need between 1.4 and 3
+      frames for each one.
 - [ ] RTG on a Radeon 9250 (Radeon.card 44.80): after four or five games the monitor
       may stay black until a reset, the Workbench too, although the Amiga works and
       the pictures are right in the memory of the card. Never on AGA. A program that

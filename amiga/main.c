@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <exec/types.h>
 #include <exec/memory.h>
 #include <exec/io.h>
@@ -37,8 +38,8 @@ int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_REU, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K,REU/S"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
 static ULONG tick(void) { struct EClockVal e; efreq = ReadEClock(&e); return e.ev_lo; }
@@ -255,6 +256,35 @@ static void disk_out(void)
 	}
 	FreeVec(disk); disk = 0;
 }
+/* The memory expansion, empty, or with the .reu file in the drawer of the program:
+ * the one with its name, or the only one. The file is only read */
+#define REU (1L << 24)
+static UBYTE *reu;
+static void reu_free(void) { C.reu.mem = 0; if (reu) FreeVec(reu); reu = 0; }
+static void reu_open(const char *path)
+{
+	static char b[512], one[512]; int d = (char *)PathPart((STRPTR)path) - path, stem, k = 0, i; BPTR l; struct FileInfoBlock *f; const char *n = (char *)FilePart((STRPTR)path);
+	if (!(reu = AllocVec(REU, MEMF_ANY | MEMF_CLEAR))) { fail("There is no memory for the REU:\nit needs 16 MB in one piece."); return; }
+	stem = strrchr(n, '.') ? strrchr(n, '.') - n : (int)strlen(n);
+	if (d > 400) return;
+	memcpy(b, path, d); b[d] = 0; one[0] = 0;
+	if ((f = AllocDosObject(DOS_FIB, NULL))) {
+		if ((l = Lock((STRPTR)b, SHARED_LOCK))) {
+			if (Examine(l, f)) while (ExNext(l, f)) {
+				const char *q = (char *)f->fib_FileName; int z = strlen(q);
+				if (f->fib_DirEntryType >= 0 || z < 5 || strcasecmp(q + z - 4, ".reu")) continue;
+				if (z - 4 == stem && !strncasecmp(q, n, stem)) { strcpy(one, q); k = 1; break; }
+				if (!k++) strcpy(one, q);
+			}
+			UnLock(l);
+		}
+		FreeDosObject(DOS_FIB, f);
+	}
+	if (k == 1 && AddPart((STRPTR)b, (STRPTR)one, sizeof b)) {
+		BPTR h = Open((STRPTR)b, MODE_OLDFILE);
+		if (h) { for (i = 0; i < REU; i += k) if ((k = Read(h, reu + i, REU - i)) <= 0) break; Close(h); }
+	}
+}
 static int isdisk(LONG z) { return z >= 174848; }      /* no program is so big; the name may have lost its end */
 static int disk_in(const char *path, UBYTE *d, LONG z)
 {
@@ -298,7 +328,7 @@ static int run(const char *path, int want, ULONG limit)
 	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
 	playing = path; C.v.show = 0; quit = paused = fast = 0; port = cfg.port; showcpu = cfg.meter; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
-	disk_out(); drive_off(); D15.always = 0; cart_free(); c64_power(); msgtime = newdisk = metered = ledtime = 0; memset(digits, 0, sizeof digits);
+	reu_free(); disk_out(); drive_off(); D15.always = 0; cart_free(); c64_power(); if (cfg.reu) { reu_open(path); C.reu.mem = reu; } msgtime = newdisk = metered = ledtime = 0; memset(digits, 0, sizeof digits);
 	if (isdisk(z) && memcmp(prg, "C64 CART", 8)) {
 		if (!disk_in(path, prg, z)) { fail("This is not a disk image that I know."); return 20; }
 		c64_reset(); for (i = 0; i < 130; i++) frame();
@@ -372,7 +402,7 @@ static int run(const char *path, int want, ULONG limit)
 	prof_stop();
 #endif
 	STRESSLOG("stop\n"); t = tick() - t0; snd_stop(); snd_close(); STRESSLOG("close\n");
-	close_display(); flash_save(path); disk_out(); STRESSLOG("done, %ld frames\n", n);
+	close_display(); flash_save(path); disk_out(); reu_free(); STRESSLOG("done, %ld frames\n", n);
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
 	if (limit && (cfg.sound == SND_PAULA || cfg.sound == SND_AHI)) { printf("  SID by software: %lu.%02lu%%, %lu blocks, %lu gaps, %lu drops\n", soft_time / (n * step / 100), soft_time / (n * step / 10000) % 100, soft_blocks, soft_gaps, soft_drops); printf("  queue:"); for (i = 0; i < 12; i++) printf(" %lu", soft_queue[i]); printf("\n"); }
@@ -415,6 +445,7 @@ int main(int argc, char **argv)
 	if (arg[A_PICO]) cfg.sound = SND_PICO;
 	if (arg[A_BLASTER]) cfg.sound = SND_BLASTER;
 	if (arg[A_LOG]) card_report();
+	if (arg[A_REU]) cfg.reu = 1;
 	if (arg[A_8580]) cfg.sid8580 = 1;
 	if (arg[A_VOLUME]) { LONG v = *(LONG *)arg[A_VOLUME]; cfg.volume = v < 0 ? 0 : v > 15 ? 15 : v; }
 	if (arg[A_FILE]) { strncpy(path, (char *)arg[A_FILE], sizeof path - 1); direct = 1; }
@@ -424,7 +455,7 @@ int main(int argc, char **argv)
 	}
 	if (direct) rc = run(path, cfg.display, arg[A_FRAMES] ? *(LONG *)arg[A_FRAMES] : 0);
 	else while (ui_choose()) run(cfg.game, cfg.display, 0);
-	ui_close(); ask(0, 0);
+	reu_free(); ui_close(); ask(0, 0);
 	if (card_log) { BPTR f = Open((STRPTR)arg[A_LOG], MODE_NEWFILE); if (f) { Write(f, card_log, card_logn); Close(f); } FreeVec(card_log); }
 	if (AslBase) CloseLibrary(AslBase);
 	if (LowLevelBase) CloseLibrary(LowLevelBase);

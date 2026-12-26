@@ -57,6 +57,7 @@ Features
   SID made by the 68060, through Paula (14 bits) or AHI (16 bits).
 - Experimental: sound with a real SID chip in an AmigaSID, USBSID-Pico or
   SIDBlaster-USB card.
+- Memory expansion (REU) of 16 MB, also with .reu files.
 - Digitised voices.
 - What a game saves is kept on disk, without changing your files.
 - List of games: choose a drawer and play.
@@ -90,6 +91,7 @@ Requirements
 - trinity.library, only for the SID of the Trinity.
 - poseidon.library, only for the SID cards on USB.
 - ahi.device V4 or better, only for AHI sound.
+- 16 MB of free Fast RAM, in one piece, only for the REU.
 - The ROMs of the Commodore 64. They are not included and I can't send
   them to you. No games are included either.
 
@@ -136,6 +138,7 @@ Full 1541     When needed: the 1541 only works when a game brings its own
               loader. Always: from the beginning, for a disk that doesn't
               load the other way. It takes as long as on a real C64.
 CPU and FPS   Shows them in the border.
+REU           No, or 16 MB: see "The memory expansion".
 Play          Plays the chosen game. F10 comes back to the list.
 Save          Keeps the drawer, the game and all the options.
 Quit          Leaves.
@@ -184,6 +187,23 @@ next to the program, and that copy is used from then on. To go back to
 the original, delete it.
 
 
+The memory expansion
+--------------------
+
+A few games and demos need a REU, the memory expansion of the C64. Turn it
+on in the window, or with REU in the Shell, and turn it off again for the
+other programs. It takes 16 MB of Fast RAM while it is on.
+
+Some demos come with a .reu file, with what has to be in that memory.
+Leave it in the same drawer as the program and it is loaded by itself: the
+one with the name of the program, or the only one that there is. It is
+never written.
+
+Tried with Sonic the Hedgehog, StarTreu, BluREU, BluREU 3D and Haunebu II.
+Sonic runs at 50 frames per second. The demos that change the whole
+picture all the time go slower.
+
+
 Cards with a real SID (experimental)
 ------------------------------------
 
@@ -220,7 +240,8 @@ Shell
 
 C64060 [FILE] <game> [AGA | RTG] [JOY1] [TRUEDRIVE]
        [NOSOUND | PAULA | AHI | AMIGASID | USBSID | SIDBLASTER]
-       [SID8580] [VOLUME <n>] [SIDLOG <file>] [FRAMES <n>] [FAST]
+       [SID8580] [VOLUME <n>] [REU] [SIDLOG <file>] [FRAMES <n>]
+       [FAST]
 
 FILE          The game. Without it the window opens.
 AGA, RTG      Full screen on AGA or on the graphics card.
@@ -232,6 +253,7 @@ AMIGASID, USBSID, SIDBLASTER
               A card with a real SID.
 SID8580       The new SID.
 VOLUME        From 0 to 15.
+REU           The memory expansion, 16 MB.
 SIDLOG        Writes a report about the SID card in that file.
 FRAMES        Stops after so many frames and prints how fast it went.
 FAST          As fast as it can. To measure speed.
@@ -252,7 +274,8 @@ Known limits
 - A few disks play an animation while their own loader works, and that is
   too much for a 68060: Maniac Mansion goes slower during that part. The
   cartridge versions have no such problem.
-- No .g64 disks, tapes, memory expansions (REU) or NTSC.
+- No .g64 disks, tapes or NTSC. The REU does not work together with an
+  EasyFlash cartridge.
 
 
 License and credits

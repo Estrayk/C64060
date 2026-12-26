@@ -12,9 +12,11 @@ static u8 pic[312 * 504];
 static void show(int y, const u32 *c) { int i, j; for (i = 0; i < 48; i++) for (j = 0; j < 8; j++) pic[y * 504 + 68 + i * 8 + j] = c[i] >> (28 - 4 * j) & 15; }
 static u8 *load(const char *n, int *z) { FILE *f = fopen(n, "rb"); u8 *p = malloc(1200000); if (!f) return 0; *z = fread(p, 1, 1200000, f); fclose(f); return p; }
 static u8 *rom(const char *d, const char *n) { char b[300]; int z; sprintf(b, "%s/%s", d, n); return load(b, &z); }
+/* REU=file or REU=-: 16 MB */
+static void expand(void) { static u8 *m; const char *n = getenv("REU"); int z; if (!n) return; if (!m) m = malloc(1 << 24); memset(m, 0, 1 << 24); if (*n != '-') { FILE *f = fopen(n, "rb"); if (f) { z = fread(m, 1, 1 << 24, f); fclose(f); } } C.reu.mem = m; }
 static int start(const char *n)
 {
-	int z, a; u8 *p = load(n, &z); if (!p) return 0;
+	int z, a; u8 *p = load(n, &z); if (!p) return 0; expand();
 	if (!memcmp(p, "C64 CART", 8)) { int e = cart_load(p, z); if (e) { printf("cartridge: error %d\n", e); return 0; } c64_reset(); return 1; }
 	if (z == 174848 || z == 819200 || z == 196608 || z == 175531) { cart_free(); if (disk_mount(p, z)) return 0; if (getenv("TRUE")) { D15.always = 1; ctime_set(C.clk); drive_on(); } disk_start(); return 1; }
 	a = p[0] | p[1] << 8; z -= 2; if (a + z > 65536) z = 65536 - a; memcpy(C.ram + a, p + 2, z);
@@ -53,7 +55,7 @@ int main(int c, char **v)
 			for (k = 6; k + 1 < c; k += 2) if (s == atoi(v[k])) { int q; u8 *w = load(v[k + 1], &q); disk_mount(w, q); printf("-- disk %s\n", v[k + 1]); }
 			clock_gettime(CLOCK_MONOTONIC, &t0);
 			C.v.always = getenv("ALWAYS") != 0;
-			for (i = 0; i < 50; i++) { C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8); if (getenv("SKIPF")) C.v.show = i & 1 ? diff : 0; if (getenv("SYNCL")) { u32 f = C.v.frames; while (C.v.frames == f) { c64_line(); if (D15.awake) drive_sync(C.clk); } } else bench_frame(); aw += D15.awake; send(); if (film && s >= atoi(getenv("FROM"))) fwrite(screen, 1, sizeof screen, film); }
+			for (i = 0; i < 50; i++) { C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8); if (getenv("KEYS")) { const char *q = getenv("KEYS"); int a, b; while (sscanf(q, "%d:%d", &a, &b) == 2) { if (s == a && i < 10) { if (b < 64) C.keys[b >> 3] |= 1 << (b & 7); else C.joy2 = ~(b - 64); } if (!(q = strchr(q, ','))) break; q++; } } if (getenv("SKIPF")) C.v.show = i & 1 ? diff : 0; if (getenv("SYNCL")) { u32 f = C.v.frames; while (C.v.frames == f) { c64_line(); if (D15.awake) drive_sync(C.clk); } } else bench_frame(); aw += D15.awake; send(); if (film && s >= atoi(getenv("FROM"))) fwrite(screen, 1, sizeof screen, film); }
 			if (getenv("DUMP") && s == atoi(getenv("DUMP"))) {      /* the memory of both and where the processors are */
 				FILE *f = fopen("/tmp/dump.ram", "wb"); fwrite(C.ram, 1, 65536, f); fclose(f); f = fopen("/tmp/dump.d", "wb"); fwrite(D15.cpu.mem, 1, 2048, f); fclose(f);
 				printf("port %02x cia2 pra %02x ddra %02x vic", C.port, C.c2.pra, C.c2.ddra); for (i = 0; i < 47; i++) printf(" %02x", C.v.r[i]); puts("");

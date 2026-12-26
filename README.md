@@ -19,6 +19,7 @@ A Commodore 64 emulator for the Amiga, written for the 68060.
 * Sound: the SID core of the Trinity cards, 6581 or 8580; or a SID made by the
   68060, through Paula (14 bits) or AHI (16 bits). The one by software has no
   filters and no ring modulation. Digitised voices are played too.
+* Memory expansion (REU) of 16 MB, also with `.reu` files.
 * Experimental: AmigaSID, USBSID-Pico and SIDBlaster-USB cards. Nobody has heard them
   yet: they were only tried with `test/cards.sh`, a simulation of the cards.
 
@@ -42,7 +43,7 @@ inside. Double click one, or choose it and press Return or Play. The cursor keys
 move through the list (Shift: a page, Ctrl: to the end). Save keeps the options,
 the drawer and the game in `C64060.prefs`. From the Shell:
 
-    C64060 [FILE] [AGA|RTG] [JOY1] [TRUEDRIVE] [NOSOUND|PAULA|AHI|AMIGASID|USBSID|SIDBLASTER] [SIDLOG file]
+    C64060 [FILE] [AGA|RTG] [JOY1] [TRUEDRIVE] [NOSOUND|PAULA|AHI|AMIGASID|USBSID|SIDBLASTER] [REU] [SIDLOG file]
            [SID8580] [VOLUME 0-15] [FRAMES n] [FAST]
 
 The joystick or pad goes in port 2 of the Amiga; the keypad does the same (8, 2, 4,
@@ -68,7 +69,7 @@ on.
 * Some disks need more than a 68060 at 93 MHz while they load with a picture that
   moves: Maniac Mansion runs slower during its introduction.
 * The filters and the ring modulation of the SID by software.
-* `.g64` disks, tapes, REU, NTSC.
+* `.g64` disks, tapes, NTSC.
 
 ## Building
 

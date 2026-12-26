@@ -56,6 +56,9 @@ struct drive {
 	u8 gcr[7700]; const u8 *rom; int always;   /* always: the KERNAL talks to it too */
 };
 struct buslines { int clk, data; };     /* the ones that the C64 pulls */
+/* the memory expansion: a program is stopped while it copies (on), or it waits for a write to $FF00 (armed).
+ * ca, ra, len: the C64, the REU, how many; s: as they were written */
+struct reu { u8 *mem; u32 ra, sra, ca, sca, len, slen, irq_t; int irq; u8 st, cmd, mask, ctl, on, armed, half; };
 struct c64 {
 	struct cpu6502 cpu;
 	u8 *ram, *base; const u8 *bas, *ker, *chr; u8 colram[1024];
@@ -78,6 +81,7 @@ struct c64 {
 	u8 vop, collw;  /* collw: frames until nobody cares about the collisions */
 	                                /* what was on the bus when a bad line began late: the opcode that had to wait, + 128 */
 	u8 vpre, vn17, vm17, vv17;      /* the log of the VIC has: writes before cycle 12; simple ones to $D017, and what they do */
+	struct reu reu;
 };
 extern u32 disk_busy;   /* it counts what is read and written, for a light */
 /* what the program writes in the SID, with its time */
@@ -96,6 +100,8 @@ void cia_reset(struct cia *c); void cia_sync(struct cia *c, u32 t);
 int  cia_read(struct cia *c, int r, u32 t); void cia_write(struct cia *c, int r, int v, u32 t); u32 cia_next(struct cia *c);
 void vic_sync(u32 t); void vic_sync_c(u32 t); void vic_halt(u32 s, u32 e); void vic_rowsum(void); int vic_read(int r, u32 t); void vic_write(int r, int v, u32 t); void vic_reset(void); u32 vic_nextirq(void); void vic_bank(int bank, u32 t);
 void bank(void);
+void cpu6502_run(struct cpu6502 *); void c64_stolen(u32 s, u32 e);
+void reu_reset(void); int reu_read(int a); void reu_write(int a, int v); void reu_high(int a, int v); void reu_dma(void);
 int  disk_mount(u8 *image, u32 size); void disk_eject(void); void disk_start(void); void disk_autorun(void); void disk_eject_files(void); int c64_trap(void);
 void cpud_run(struct cpu6502 *); void cpud_setp(struct cpu6502 *);
 int  drive_boot(void); int drive_on(void); void drive_off(void); void drive_sync(u32 t); void drive_bus(int atn, int clk, int data); int drive_lines(void); u32 c64_ahead(int n); int drive_command(int sec, const u8 *p, int n); void drive_wait(u32 max); void drive_replay(int sa, const u8 *name, int n, u32 want, int closed); void drive_newtrack(void); void drive_poke(int a, int v); void drive_newdisk(void); void drive_flush(void); int drive_read(int a); void drive_write(int a, int v); u32 c64_now(void); void ctime_set(u32 t); int disk_real(void);

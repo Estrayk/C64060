@@ -59,6 +59,7 @@ void bank(void)
 	u->io = 0;
 	if (p & 3) { if (p & 4) { u->rdmap[5] = 1; u->pcmap[5] = 131072; u->io = 1; } else u->rdmap[5] = u->pcmap[5] = 65536; }
 	if (C.cart.type >= 0) { void (*o)(struct cpu6502 *) = C.core; cart_map(p); if (o != C.core) c64_resched(); }
+	if (C.reu.armed) C.core = cpuf_run;     /* it tells about $FF00 */
 	/* bits 3, 6 and 7 have nothing on the outside and keep their charge */
 	C.float_ = (C.float_ & ~C.ddr) | (C.port & C.ddr);
 	C.ram[0] = C.ddr; C.ram[1] = (C.port & C.ddr) | (~C.ddr & 0x17) | (~C.ddr & 0xc8 & C.float_);
@@ -80,6 +81,7 @@ int c64_rd(int a)
 	if (a < 0xdc00) return C.colram[a & 1023] | (C.rnd >> 8 & 0xf0);
 	if (a < 0xdd00) { a &= 15; if (a == 0) return c1pa(); if (a == 1) { if (!((C.c1.cra | C.c1.crb) & 2)) return c1pb(); cia_sync(&C.c1, t); return pbtimers(&C.c1, c1pb()); } if (a == 2) return C.c1.ddra; if (a == 3) return C.c1.ddrb; return cia_read(&C.c1, a, t); }
 	if (a < 0xde00) { a &= 15; if (a == 0) { u8 o = C.c2.pra | ~C.c2.ddra; if (D15.awake) drive_sync(t); return (o & 0x3f) | (D15.on ? drive_lines() : (o & 0x10 ? 0 : 0x40) | (o & 0x20 ? 0 : 0x80)); } if (a == 1) { if ((C.c2.cra | C.c2.crb) & 2) cia_sync(&C.c2, t); return pbtimers(&C.c2, C.c2.prb | ~C.c2.ddrb); } if (a == 2) return C.c2.ddra; if (a == 3) return C.c2.ddrb; return cia_read(&C.c2, a, t); }
+	if (C.reu.mem && a >= 0xdf00 && a < 0xe000 && C.cart.type != 32) return reu_read(a);
 	return a < 0xe000 && a >= 0xde00 ? cart_read(a) : cart_id(a);
 }
 struct sidev volq[VOLQ]; int volq_n;
@@ -99,12 +101,12 @@ void c64_wr(int a, int v)
 		else if (d >= 0xd000 && d < 0xd400 && (d & 63) >= 0x1e && (d & 63) <= 0x1f) vic_read(d, t - 1);
 	}
 	if (a < 2) { if (a) C.port = v; else C.ddr = v; bank(); return; }
-	if (a < 0xa000 || a >= 0xe000) { cart_flash(a, v); return; }
+	if (a < 0xa000 || a >= 0xe000) { if (C.reu.armed) reu_high(a, v); else cart_flash(a, v); return; }
 	if (a < 0xd400) { vic_write(a, v, t); return; }
 	if (a < 0xd800) { if (a == 0xd7ff && C.testing) { C.exitcode = v; C.cpu.cycles = 0; C.end = t + 1; } sid_write(a & 31, v, t); return; }
 	if (a < 0xdc00) { C.colram[a & 1023] = v & 15; return; }
 	if (a < 0xdd00) { cia_write(&C.c1, a, v, t); return; }
-	if (a >= 0xde00) { cart_write(a, v); return; }
+	if (a >= 0xde00) { if (C.reu.mem && a >= 0xdf00 && C.cart.type != 32) reu_write(a, v); else cart_write(a, v); return; }
 	if (a & 13) { cia_write(&C.c2, a, v, t); return; }
 	{
 		int o, n;
@@ -159,6 +161,7 @@ static s32 since(u32 t)
 	}
 	return d;
 }
+void c64_stolen(u32 s, u32 e) { int i = (C.nst + 3) & 3; if (C.st[i].e == s) C.st[i].e = e; else stolen(s, e); }    /* by the REU */
 static void stolen(u32 s, u32 e) { C.st[C.nst].s = s; C.st[C.nst].e = e; C.nst = (C.nst + 1) & 3; }
 
 /* The interrupt lines. An interrupt is seen if it came two cycles before the end of an opcode */
@@ -168,6 +171,7 @@ u32 c64_lines(void)
 	if (!C.c1.nxtok || (s32)(C.clk - C.c1.nxt) >= 0) { cia_sync(&C.c1, C.clk); C.c1.nxt = cia_next(&C.c1); C.c1.nxtok = 1; }
 	if (!C.c2.nxtok || (s32)(C.clk - C.c2.nxt) >= 0) { cia_sync(&C.c2, C.clk); C.c2.nxt = cia_next(&C.c2); C.c2.nxtok = 1; }
 	if (C.c1.line) { if ((d = since(C.c1.line_t)) >= w) irq = 1; else n = w - d; }
+	if (C.reu.irq) { if ((d = since(C.reu.irq_t)) >= w) irq = 1; else if (w - d < n) n = w - d; }
 	if (C.v.irq & 0x80) { if ((d = since(C.v.irq_t)) >= w) irq = 1; else if (w - d < n) n = w - d; }
 	C.cpu.irq = irq;
 	if (C.restore && !C.nmi_old && !C.c2.line) { C.nmi_t = C.clk; C.nmi = 1; } C.nmi_old = C.restore;
@@ -235,7 +239,7 @@ void c64_reset(void)
 	C.ddr = 0; C.port = 0x37; C.core = cpu6502_run; if (C.cart.type >= 0) cart_reset(); bank(); C.exitcode = -1; C.joy1 = C.joy2 = 0xff;
 	cia_reset(&C.c1); cia_reset(&C.c2); vic_reset();
 	C.cpu.s = 0x1ff; C.cpu.p = 0x24; C.cpu.halt = 0; C.cpu.irq = C.cpu.nmi = 0; C.nmi = C.nmi_old = 0; { u8 *v = C.ram + 0xfffc + C.cpu.rdmap[7]; C.cpu.pc = v[0] | v[1] << 8; } cpu6502_setp(&C.cpu);
-	memset(C.sid, 0, 32); C.evok = C.blok = 0;
+	memset(C.sid, 0, 32); C.evok = C.blok = 0; reu_reset();
 }
 /* As when it is switched on: nothing of the last program may be left. A reset is
  * not enough, the KERNAL does not clear the memory */
