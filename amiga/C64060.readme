@@ -73,6 +73,13 @@ Everything has been developed and tested on a real Amiga 1200 with:
 - Trinity 1260 (68060)
 - ATI Radeon 9250 PCI
 
+We have tried hundreds of games, and the great majority run at 50 frames
+per second on a 68060 at 100 MHz.
+
+Most demos work too, but expect the frame rate to drop in many of their
+effects. This emulator is not meant for watching the demanding demos of
+the amazing C64 demoscene: it is meant for playing games.
+
 
 Requirements
 ------------
