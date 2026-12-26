@@ -1,7 +1,7 @@
 #!/bin/bash
 # build.sh - needs m68k-amigaos-gcc (TOOLCHAIN) and vasmm68k_mot
 cd "$(dirname "$0")"; export TOOLCHAIN=${TOOLCHAIN:-/home/claude/amiga/bin}; T=$TOOLCHAIN; O=${O:-/tmp/c64ami}; L=$O/l; mkdir -p $L
-CC="$T/m68k-amigaos-gcc -m68060 -msoft-float -mcrt=nix20 -O2 -fno-strict-aliasing -fomit-frame-pointer -Wall -Wno-pointer-sign -Wno-misleading-indentation ${PROF:+-DPROF=$PROF}"
+CC="$T/m68k-amigaos-gcc -m68060 -msoft-float -mcrt=nix20 -O2 -fno-strict-aliasing -fomit-frame-pointer -Wall -Wno-pointer-sign -Wno-misleading-indentation ${PROF:+-DPROF=$PROF} $DEFS"
 python3 ../build/layout.py amiga $L || exit 1
 vasmm68k_mot -m68060 -Fhunk -quiet -o $L/sidwave.o ../src/sidwave.asm && $T/m68k-amigaos-objcopy --rename-section code=.text --rename-section CODE=.text $L/sidwave.o || exit 1
 # twice: the table of addresses is made from the program itself

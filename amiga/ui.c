@@ -134,6 +134,9 @@ int ui_choose(void)
 		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_VANILLAKEY | IDCMP_RAWKEY | IDCMP_REFRESHWINDOW | STRINGIDCMP | BUTTONIDCMP | CYCLEIDCMP | SLIDERIDCMP | LISTVIEWIDCMP, TAG_DONE);
 	if (!w) goto out;
 	GT_RefreshWindow(w, NULL);
+#ifdef STRESS
+	{ void STRESSLOG(const char *, ...); static int k; static ULONG r = 1; Delay(15); r = r * 1103515245 + 12345; sel = (r >> 16) % ngames; k++; res = k <= 60 && !(SetSignal(0, 0) & SIGBREAKF_CTRL_C); STRESSLOG("%d. free %ld\n", k, AvailMem(MEMF_ANY)); strncpy(cfg.game, games_at(sel)->path, sizeof cfg.game - 1); }
+#endif
 	while (res < 0) {
 		struct IntuiMessage *m;
 		if (Wait((1L << w->UserPort->mp_SigBit) | SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) res = 0;

@@ -64,6 +64,26 @@ int main(int c, char **v)
 			if (s % every == every - 1) { char b[300]; FILE *f; int x, y; sprintf(b, "%s_%03d.pgm", v[5], s + 1); f = fopen(b, "wb"); fprintf(f, "P5 320 312 15\n"); for (y = 0; y < 312; y++) for (x = 0; x < 320; x++) fputc(screen[y][x >> 3] >> (28 - 4 * (x & 7)) & 15, f); fclose(f); }
 		}
 		return 0; }
+	if (c > 5 && !strcmp(v[2], "chain")) {  /* chain seed most disk...: as run() of amiga/main.c does, each one cut anywhere; the sums of its pictures and of its memory. test/chain.sh */
+		int i, k, f, m = atoi(v[4]); u8 *p = 0; C.testing = 0;
+		for (k = 5; k < c; k++) {
+			int z, n; u32 h = 0, x, seed = atoi(v[3]); const char *q; u8 *d = load(v[k], &z);
+			for (q = strrchr(v[k], '/') + 1; *q; q++) seed = seed * 31 + *q;
+			n = 200 + (seed * 1103515245 + 12345 >> 8) % m;
+			if (p) { disk_eject_files(); disk_eject(); memset(p, 0xa5, 174848); free(p); } p = 0;
+			drive_off(); D15.always = 0; cart_free(); c64_power();
+			if (disk_mount(d, z)) { printf("? %s\n", v[k]); free(d); continue; } p = d;
+			c64_reset(); for (i = 0; i < 130; i++) bench_frame(); disk_start(); C.v.show = diff; direct(); memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); C.v.slow = 0;
+			printf("%-30.30s", strrchr(v[k], '/') + 1);
+			for (f = 0; f < n; f++) {
+				C.v.show = (seed >> (f & 15)) % 3 ? diff : 0; if (f % 50 == 49) C.v.show = diff;
+				C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8); if (f % 400 > 300 && f % 400 < 310) C.keys[7] = 16; bench_frame(); send();
+				if (f % 50 == 49) { for (h = x = 0; x < 312 * 40; x++) h = h * 31 + screen[0][x]; printf(" %06x", h & 0xffffff); }
+			}
+			for (h = x = 0; x < 65536; x++) h = h * 31 + C.ram[x];
+			printf(" n %d ram %08x pc %04x clk %u drive %04x\n", n, h, C.cpu.pc, C.clk, D15.cpu.pc); fflush(stdout);
+		}
+		return 0; }
 	if (c > 4 && !strcmp(v[2], "seq")) {    /* seq frames disk disk...: one after another, as the window does; the sum of the screen, for each one */
 		int i, k, n = atoi(v[3]);
 		for (k = 4; k < c; k++) {

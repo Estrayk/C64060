@@ -202,6 +202,12 @@ static void input(void)
 	C.joy1 = port == 1 ? ~j : 255; C.joy2 = port == 2 ? ~j : 255;
 }
 
+/* Another window may get the keyboard while ours opens, or later. If our screen is
+ * the one in front, that is not what the user wants: without this, it would wait
+ * for ever with a black screen, and F10 would go to the other window */
+static int infront(void) { return IntuitionBase->FirstScreen == scr; }
+static void focus(void) { if (infront() && IntuitionBase->ActiveWindow != win) ActivateWindow(win); }
+
 /* ---- a program ----------------------------------------------------------------- */
 static UBYTE *load(const char *n, LONG *z)
 {
@@ -272,6 +278,13 @@ static void frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line()
 #ifdef PROF
 void prof_start(void); void prof_stop(void);
 #endif
+#ifdef STRESS
+/* a program that plays by itself, one after another, and writes down each step */
+#include <stdarg.h>
+void STRESSLOG(const char *f, ...) { char b[300]; va_list a; BPTR h = Open((STRPTR)"RAM:stress.log", MODE_READWRITE); if (!h) return; Seek(h, 0, OFFSET_END); va_start(a, f); vsprintf(b, f, a); va_end(a); Write(h, b, strlen(b)); Close(h); }
+#else
+#define STRESSLOG(...)
+#endif
 static int run(const char *path, int want, ULONG limit)
 {
 	static UBYTE *rom[3]; static const char *names[] = { "PROGDIR:basic.901226-01.bin", "PROGDIR:kernal.901227-03.bin", "PROGDIR:characters.901225-01.bin" };
@@ -302,10 +315,15 @@ static int run(const char *path, int want, ULONG limit)
 		C.ram[0x2d] = C.ram[0x2f] = C.ram[0x31] = C.ram[0xae] = a; C.ram[0x2e] = C.ram[0x30] = C.ram[0x32] = C.ram[0xaf] = a >> 8;
 		memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4;
 	}
+	STRESSLOG("%s: display\n", FilePart((STRPTR)path));
 	if (!open_display(want)) { close_display(); disk_out(); fail("Can't open the screen."); return 20; }
 	memset(sb, 0, sizeof sb); memset(sn, 0, sizeof sn); memset(ss, 0, sizeof ss); C.v.shadow = shadow[0]; C.v.changed = dirty; C.v.top = top; C.v.height = height;
 	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
 	C.v.slow = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } t0 = due = mt = tick();
+#ifdef STRESS
+	ULONG mt0 = t0 >> 4;
+#endif
+	STRESSLOG("sound\n");
 	if (cfg.sound) { snd_volume = cfg.volume; if (snd_open(efreq, cfg.sid8580, cfg.sound)) snd_start(); else if (!limit) message(cfg.sound != SND_AHI && cfg.sound != SND_PAULA ? card_why : cfg.sound == SND_AHI ? "NO SOUND: CAN'T OPEN AHI" : "NO SOUND: PAULA IS IN USE"); }
 	while (!quit) {
 		ULONG x;
@@ -317,7 +335,19 @@ static int run(const char *path, int want, ULONG limit)
 		if (card_gone && !gone) { gone = 1; message("THE SID CARD WAS UNPLUGGED"); }
 		if (C.disk.needs && !warned) { warned = 1; message("THIS GAME NEEDS THE 1541 ROM"); }
 		if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) break;
-		if (paused && !limit) { snd_stop(); WaitPort(win->UserPort); snd_start(); due = mt = tick(); mb = mn = md = 0; continue; }
+#ifndef OLDPAUSE
+		if (!limit && n % 25 == 0) focus();
+		if (paused && !limit) {
+			snd_stop();
+			while (paused && !quit && !(SetSignal(0, 0) & SIGBREAKF_CTRL_C)) { Delay(5); input(); focus(); }
+			snd_start(); due = mt = tick(); mb = mn = md = 0; continue;
+		}
+#else
+		if (paused && !limit) { STRESSLOG("PAUSED at frame %ld, in front %ld, active %08lx, ours %08lx\n", n, infront(), IntuitionBase->ActiveWindow, win); snd_stop(); WaitPort(win->UserPort); snd_start(); due = mt = tick(); mb = mn = md = 0; continue; }
+#endif
+#ifdef STRESS
+		if (n == STRESS + (mt0 & 255)) { STRESSLOG("frame %ld, active %s\n", n, IntuitionBase->ActiveWindow == win ? "ours" : "ANOTHER"); quit = 1; }
+#endif
 		if (limit) { int q = n % 100; if (n > 200 && q < 8) C.joy2 &= ~16; if (n > 200 && q > 50 && q < 58) C.joy1 &= ~16; if (q > 30 && q < 36) C.keys[7] |= 16; }     /* a test: press things */
 		x = tick();
 		snd_frame(C.clk, due); C.v.show = skip ? 0 : show_line;
@@ -341,8 +371,8 @@ static int run(const char *path, int want, ULONG limit)
 #ifdef PROF
 	prof_stop();
 #endif
-	t = tick() - t0; snd_stop(); snd_close();
-	close_display(); flash_save(path); disk_out();
+	STRESSLOG("stop\n"); t = tick() - t0; snd_stop(); snd_close(); STRESSLOG("close\n");
+	close_display(); flash_save(path); disk_out(); STRESSLOG("done, %ld frames\n", n);
 	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
 	if (limit && (cfg.sound == SND_PAULA || cfg.sound == SND_AHI)) { printf("  SID by software: %lu.%02lu%%, %lu blocks, %lu gaps, %lu drops\n", soft_time / (n * step / 100), soft_time / (n * step / 10000) % 100, soft_blocks, soft_gaps, soft_drops); printf("  queue:"); for (i = 0; i < 12; i++) printf(" %lu", soft_queue[i]); printf("\n"); }
