@@ -63,7 +63,9 @@ void drive_flush(void)
 	}
 }
 /* the image is not the same any more */
-void drive_newdisk(void) { D.loaded = -1; D.wptime = D.t + 400000; }
+void drive_newdisk(void) { D.loaded = -1; D.wptime = D.t + 600000; }
+/* the light that looks for the notch: a disk goes out, and then another one comes in. Some demos count both */
+static int covered(s32 left) { return left > 0 && (left < 200000 || left > 400000); }
 
 /* a byte has passed under the head */
 static void byte(void)
@@ -150,7 +152,7 @@ int drive_read(int a)
 		return via_read(&D.v1, r, t);
 	}
 	if (r < 2 && !D.writing) { while ((s32)(t - D.next) >= 0 && D.motor) byte(); if (!r) { if (!D.watch) replan(); D.watch = 60; } }
-	if (r == ORB) { int i = 0x6f | (D.sync ? 0 : 0x80) | ((s32)(D.wptime - D.t) > 0 ? 0 : 0x10); return (D.v2.orb & D.v2.ddrb) | (i & ~D.v2.ddrb); }
+	if (r == ORB) { int i = 0x6f | (D.sync ? 0 : 0x80) | (covered((s32)(D.wptime - D.t)) ? 0 : 0x10); return (D.v2.orb & D.v2.ddrb) | (i & ~D.v2.ddrb); }
 	if (r == ORA || r == ORA2) { disk_busy++; if (r == ORA) D.v2.ifr &= ~3; return D.writing ? D.v2.ora : D.latch; }
 	return via_read(&D.v2, r, t);
 }
