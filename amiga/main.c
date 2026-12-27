@@ -245,21 +245,22 @@ static UBYTE *load(const char *n, LONG *z)
 	if (s > 0 && (p = AllocVec(s, MEMF_ANY)) && Read(f, p, s) != s) { FreeVec(p); p = 0; }
 	Close(f); *z = s; return p;
 }
-/* What a game writes in the flash of an EasyFlash goes to Saves/<cartridge>.sav:
+/* What a game writes in the flash of an EasyFlash, or in the memory of a GMod2, goes to Saves/<cartridge>.sav:
  * only the parts that are not as they were. chip, bank, 8K */
 static void savename(char *b, const char *path) { char *p; strcpy(b, "PROGDIR:Saves/"); strncat(b, (char *)FilePart((STRPTR)path), 80); if ((p = strrchr(b, '.'))) *p = 0; strcat(b, ".sav"); }
+static int saves(void) { return C.cart.type == 32 || C.cart.type == 60; }
 static void flash_load(const char *path)
 {
 	char b[120]; UBYTE *d, *p; LONG z; savename(b, path);
-	if (C.cart.type != 32 || !(d = load(b, &z))) return;
-	if (z > 8 && !memcmp(d, "C64FLASH", 8)) for (p = d + 8; p + 8194 <= d + z; p += 8194) if (p[0] < 2 && p[1] < C.cart.banks) {
+	if (!saves() || !(d = load(b, &z))) return;
+	if (z > 8 && !memcmp(d, "C64FLASH", 8)) for (p = d + 8; p + 8194 <= d + z; p += 8194) if (p[0] < 2 && p[1] < C.cart.banks + (C.cart.type == 60)) {
 		memcpy(cart_data(p[0], p[1]), p + 2, 8192); if (p[0]) memcpy(cart_data(1, p[1]) + 0x4000, p + 2, 8192); C.cart.dirty[p[0]][p[1]] = 2; }
 	FreeVec(d);
 }
 static void flash_save(const char *path)
 {
 	char b[120]; int i, n = 0; BPTR f; savename(b, path);
-	if (C.cart.type != 32) return;
+	if (!saves()) return;
 	for (i = 0; i < 256; i++) if (C.cart.dirty[i >> 7][i & 127] == 1) n = 1;
 	if (!n) return;
 	if ((f = Lock((STRPTR)"PROGDIR:Saves", SHARED_LOCK)) || (f = CreateDir((STRPTR)"PROGDIR:Saves"))) UnLock(f);

@@ -51,8 +51,8 @@ Features
 - Programs (.prg), disks (.d64, .d81) and cartridges (.crt).
 - Disks load at once. When a game brings its own fast loader, a complete
   1541 takes over, with its own 6502, cycle by cycle.
-- Cartridges: normal ones, Ocean, Magic Desk, Dinamic, C64 Game System
-  and EasyFlash.
+- Cartridges: normal ones, Ocean, Magic Desk, Dinamic, C64 Game System,
+  EasyFlash and GMod2.
 - Raster effects, opened borders, sprites in the border, FLI...
 - Sound with the SID core of the Trinity cards, 6581 or 8580, or with a
   SID made by the 68060, through Paula (14 bits) or AHI (16 bits).
@@ -189,9 +189,9 @@ The first program of the disk is loaded and started by itself. When a
 game asks for another side, press * on the keypad and choose it.
 
 Your files are only read. If a game writes on its disk, or in its
-EasyFlash cartridge, a copy with the changes goes to the drawer Saves,
-next to the program, and that copy is used from then on. To go back to
-the original, delete it.
+EasyFlash or GMod2 cartridge, a copy with the changes goes to the drawer
+Saves, next to the program, and that copy is used from then on. To go
+back to the original, delete it.
 
 
 The memory expansion
