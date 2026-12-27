@@ -24,7 +24,6 @@
       The KERNAL traps of `disk.c` are only for the original one, so with JiffyDOS
       the complete 1541 has to work from the beginning. It does not make games
       faster: it is for its commands and keys in BASIC.
-- [ ] A window on the Workbench, as in Lynx060.
 - [ ] Maniac Mansion on disk: slower than it should during its introduction, while
       its own loader works.
 - [ ] Demos: the heaviest parts still need more than a frame, with the picture

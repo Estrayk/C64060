@@ -18,12 +18,12 @@
 #include "sound.h"
 
 extern struct Library *AslBase; struct Library *GadToolsBase;
-struct config cfg = { D_AUTO, 2, -1, 0, 15, 0, 1, 0, "", "" };
+struct config cfg = { D_AUTO, 2, -1, 0, 15, 0, 1, 0, 1, "", "" };
 
 /* ---- the file with the settings ------------------------------------------------ */
 #define PREFS "PROGDIR:" NAME ".prefs"
-static const struct { const char *name; int *v, lo, hi; } item[] = { { "SCREEN", &cfg.display, 0, 2 }, { "PORT", &cfg.port, 1, 2 }, { "SOUND", &cfg.sound, 0, SND_COUNT - 1 },
-	{ "SID8580", &cfg.sid8580, 0, 1 }, { "VOLUME", &cfg.volume, 0, 15 }, { "TRUEDRIVE", &cfg.drive, 0, 1 }, { "METER", &cfg.meter, 0, 1 }, { "REU", &cfg.reu, 0, 1 } };
+static const struct { const char *name; int *v, lo, hi; } item[] = { { "SCREEN", &cfg.display, 0, D_OVERLAY }, { "PORT", &cfg.port, 1, 2 }, { "SOUND", &cfg.sound, 0, SND_COUNT - 1 },
+	{ "SID8580", &cfg.sid8580, 0, 1 }, { "VOLUME", &cfg.volume, 0, 15 }, { "TRUEDRIVE", &cfg.drive, 0, 1 }, { "METER", &cfg.meter, 0, 1 }, { "REU", &cfg.reu, 0, 1 }, { "SIZE", &cfg.size, 0, 3 } };
 #define ITEMS (int)(sizeof item / sizeof item[0])
 void ui_load(void)
 {
@@ -70,7 +70,7 @@ static void default_drawer(void)
 	UnLock(l);
 }
 
-enum { G_DRAWER = 1, G_ASK, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND, G_SID, G_VOLUME, G_DRIVE, G_METER, G_REU, G_PLAY, G_SAVE, G_QUIT };
+enum { G_DRAWER = 1, G_ASK, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND, G_SID, G_VOLUME, G_DRIVE, G_METER, G_REU, G_SIZE, G_PLAY, G_SAVE, G_QUIT };
 
 /* the other cards have the SID that somebody put in them */
 #define NOSID(s) (!(s) || (s) >= SND_ASID)
@@ -78,11 +78,11 @@ enum { G_DRAWER = 1, G_ASK, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND, G_SID, 
 /* The games of a drawer on the left, how to play them on the right */
 int ui_choose(void)
 {
-	static const char *disp[] = { "Automatic", "AGA", "RTG (P96)", 0 }, *ports[] = { "Port 2", "Port 1", 0 }, *snd[] = { "Off", "SID of the Trinity", "Paula", "AHI", "AmigaSID", "USBSID-Pico", "SIDBlaster-USB", 0 },
+	static const char *disp[] = { "Automatic", "AGA", "RTG (P96)", "Window", "Window (card scaled)", 0 }, *size[] = { "1x", "2x", "3x", "4x", 0 }, *ports[] = { "Port 2", "Port 1", 0 }, *snd[] = { "Off", "SID of the Trinity", "Paula", "AHI", "AmigaSID", "USBSID-Pico", "SIDBlaster-USB", 0 },
 		*sid[] = { "6581 (old)", "8580 (new)", 0 }, *drv[] = { "When needed", "Always", 0 }, *met[] = { "Hidden", "Shown", 0 }, *reu[] = { "No", "16 MB", 0 };
 	static struct TextAttr topaz = { (STRPTR)"topaz.font", 8, 0, 0 };
 	static char scanned[256], count[40]; static int started;
-	struct Screen *s = LockPubScreen(NULL); struct Window *w = 0; struct Gadget *list = 0, *g, *str, *glist, *gcount = 0, *gsid, *gvol; APTR vi = 0;
+	struct Screen *s = LockPubScreen(NULL); struct Window *w = 0; struct Gadget *list = 0, *g, *str, *glist, *gcount = 0, *gsid, *gvol, *gsize; APTR vi = 0;
 	struct NewGadget ng = { 0 }; int small = s && s->Height < 400, gap = small ? 1 : 4, fw, fh, th, lw, bw, rh, x, y, top, bottom, left, res = -1, i, ww, lines, page, sel; ULONG secs = 0, mics = 0;
 	if (!s) return 0;
 	if (!started) { started = 1; games_free(); }
@@ -108,6 +108,7 @@ int ui_choose(void)
 	y += rh + 3 + gap; top = y;
 	x += left + 8 + lw;
 	CYCLE(G_DISPLAY, "Screen", disp, cfg.display, 0);
+	CYCLE(G_SIZE, "Window size", size, cfg.size, cfg.display < D_WINDOW); gsize = g;
 	CYCLE(G_PORT, "Joystick", ports, 2 - cfg.port, 0);
 	CYCLE(G_SOUND, "Sound", snd, cfg.sound, 0);
 	CYCLE(G_SID, "SID", sid, cfg.sid8580, NOSID(cfg.sound)); gsid = g;
@@ -163,7 +164,8 @@ int ui_choose(void)
 				sel = c; secs = ms; mics = mm; break;
 			case G_DRAWER: strncpy(cfg.drawer, (char *)((struct StringInfo *)str->SpecialInfo)->Buffer, sizeof cfg.drawer - 1); scan = 1; break;
 			case G_ASK: scan = ask_drawer(w); break;
-			case G_DISPLAY: cfg.display = c; break;
+			case G_DISPLAY: cfg.display = c; GT_SetGadgetAttrs(gsize, w, NULL, GA_Disabled, c < D_WINDOW, TAG_DONE); break;
+			case G_SIZE: cfg.size = c; break;
 			case G_PORT: cfg.port = 2 - c; break;
 			case G_SOUND: cfg.sound = c;
 				GT_SetGadgetAttrs(gsid, w, NULL, GA_Disabled, NOSID(c), TAG_DONE);

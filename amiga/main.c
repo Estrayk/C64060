@@ -29,6 +29,7 @@
 #include "../src/c64.h"
 #include "sound.h"
 #include "cards.h"
+#include "window.h"
 #include "soft.h"
 
 #include "ui.h"
@@ -38,15 +39,16 @@ int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_REU, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K,REU/S"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_REU, A_WINDOW, A_OVERLAY, A_SCALE, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K,REU/S,WINDOW/S,OVERLAY/S,SCALE/K/N"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
+static struct MsgPort *tport;
 static ULONG tick(void) { struct EClockVal e; efreq = ReadEClock(&e); return e.ev_lo; }
 static void fail(const char *s) { struct EasyStruct e = { sizeof e, 0, (STRPTR)NAME, (STRPTR)"%s", (STRPTR)"OK" }; APTR a = (APTR)s; EasyRequestArgs(NULL, &e, NULL, &a); }
 
 /* ---- screen: 320 pixels, the window and the border above and below ---------- */
-static struct Screen *scr; static struct Window *win; static UBYTE *blank, *planes[4]; static int rtg, rowbytes, top, height;
+static struct Screen *scr; static struct Window *win; static UBYTE *blank, *planes[4]; static int rtg, windowed, rowbytes, top, height;
 static u32 shadow[256][40]; static u16 dirty[256];     /* the blocks of 32 pixels to send: bit 9 is the first */
 static u32 chip[256][10][4];   /* AGA: what there is on the screen, to write only the planes that change */
 static u16 pairs[256]; static ULONG drawn, lines_;
@@ -59,11 +61,18 @@ static void redraw(void)
 	if (!rtg) { WaitBlit(); for (y = 0; y < height; y++) for (x = 0; x < 10; x++) for (p = 0; p < 4; p++) chip[y][x][p] = ((u32 *)(planes[p] + y * rowbytes))[x]; }
 	memset(dirty, 255, sizeof dirty);
 }
+static const char *playing; static char title[2][100];
 static int open_display(int want)
 {
 	static struct TagItem border[] = { { VTAG_BORDERBLANK_SET, TRUE }, { TAG_DONE, 0 } };
 	ULONG t[16 * 3 + 2]; int i, k;
-	rtg = 0;
+	rtg = windowed = 0;
+	if (want >= D_WINDOW) {
+		P96Base = OpenLibrary((STRPTR)"Picasso96API.library", 2);
+		height = WH; top = 31; sprintf(title[0], NAME " - %.60s", (char *)FilePart((STRPTR)playing));
+		if (!(win = ww_open(cfg.size + 1, want == D_OVERLAY, pal, IDCMP_RAWKEY | IDCMP_INACTIVEWINDOW | IDCMP_ACTIVEWINDOW | IDCMP_CLOSEWINDOW, title[0]))) return 0;
+		windowed = rtg = 1; memset(shadow, 0, sizeof shadow); redraw(); return 1;
+	}
 	if (want != 1 && (P96Base = OpenLibrary((STRPTR)"Picasso96API.library", 2))) {
 		ULONG id = p96BestModeIDTags(P96BIDTAG_NominalWidth, 320, P96BIDTAG_NominalHeight, 240, P96BIDTAG_Depth, 8, P96BIDTAG_FormatsAllowed, RGBFF_CLUT, TAG_DONE);
 		if (id != INVALID_ID && (scr = OpenScreenTags(NULL, SA_DisplayID, id, SA_Width, 320, SA_Height, 240, SA_Depth, 8, SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Type, CUSTOMSCREEN, SA_Title, (ULONG)NAME, TAG_DONE))) {
@@ -92,6 +101,7 @@ static int open_display(int want)
 }
 static void close_display(void)
 {
+	if (windowed) { ww_close(); win = 0; windowed = 0; }
 	if (win) { ClearPointer(win); CloseWindow(win); win = 0; }
 	if (scr) { CloseScreen(scr); scr = 0; }
 	if (blank) { FreeVec(blank); blank = 0; }
@@ -109,9 +119,15 @@ static void show_line(int y, const u32 *c)
 static void show_frame(void)
 {
 	int y; LONG lock = 0; struct RenderInfo ri;
+	if (windowed) ww_idle();
 	for (y = 0; y < height && !dirty[y]; y++);
 	drawn++;
 	if (y == height) return;
+	if (windowed) {
+		if (!ww_begin()) return;
+		for (; y < height; y++) if (dirty[y]) { ww_line(y, shadow[y], dirty[y]); dirty[y] = 0; lines_++; }
+		ww_end(); return;
+	}
 	if (rtg && !(lock = p96LockBitMap(scr->RastPort.BitMap, (UBYTE *)&ri, sizeof ri))) return;
 	for (; y < height; y++) if (dirty[y]) {
 		u32 d = dirty[y]; dirty[y] = 0; lines_++;
@@ -125,7 +141,14 @@ static void show_frame(void)
  * the top right; new every second. It goes on the picture of the VIC, that may
  * have painted there again */
 #define MW 12           /* the light of the drive, a space and 10 characters */
-static u32 digits[8][MW]; static int metered;
+static int showcpu; static u32 digits[8][MW]; static int metered;
+/* in the title of the window, if there is one */
+static void titled(ULONG p, ULONG f)
+{
+	static int k; char *t = title[k ^= 1];
+	sprintf(t, NAME " - %.60s", (char *)FilePart((STRPTR)playing)); if (showcpu) sprintf(t + strlen(t), "  %lu%%  %lu FPS%s", p, f, D15.awake ? "  1541" : "");
+	SetWindowTitles(win, (STRPTR)t, (STRPTR)~0);
+}
 static void meter(ULONG p, ULONG f)
 {
 	int i, r, k; char b[32]; sprintf(b, "%3lu%% %2luFPS", p > 999 ? 999 : p, f > 99 ? 99 : f); metered = 1;
@@ -164,7 +187,7 @@ static void show_message(void)
 }
 
 /* ---- keyboard and joystick ----------------------------------------------------- */
-static int newdisk, quit, paused, fast, port, showcpu; static UBYTE down[128], held[128];
+static int newdisk, quit, paused, fast, port; static UBYTE down[128], held[128];
 /* Amiga key, C64 key: column * 8 + row; 64 + n: with shift */
 static const UBYTE keymap[][2] = {
 	{0x01,56},{0x02,59},{0x03,8},{0x04,11},{0x05,16},{0x06,19},{0x07,24},{0x08,27},{0x09,32},{0x0a,35},{0x0b,43},{0x0c,53},{0x00,57},{0x0d,48},
@@ -187,8 +210,10 @@ static void input(void)
 			if (d && k == 0x5b) fast = !fast;
 			if (d && k == 0x5d) newdisk = 1;
 			if (d && k == 0x5a) { showcpu = !showcpu; metered = 0; REDRAW }
-		} else if (cl == IDCMP_INACTIVEWINDOW) { paused = 1; memset(down, 0, 128); }
-		else { paused = 0; redraw(); }
+		} else if (cl == IDCMP_INACTIVEWINDOW) { paused = !windowed; memset(down, 0, 128); }     /* a window goes on */
+		else if (cl == IDCMP_CLOSEWINDOW) quit = 1;
+		else if (cl == IDCMP_REFRESHWINDOW) ww_refresh();
+		else if (cl == IDCMP_ACTIVEWINDOW) { paused = 0; if (!windowed) redraw(); }
 	}
 	memset(C.keys, 0, 8);
 #define ON(k) (down[k] || held[k])
@@ -206,7 +231,9 @@ static void input(void)
 /* Another window may get the keyboard while ours opens, or later. If our screen is
  * the one in front, that is not what the user wants: without this, it would wait
  * for ever with a black screen, and F10 would go to the other window */
-static int infront(void) { return IntuitionBase->FirstScreen == scr; }
+static int infront(void) { return !windowed && IntuitionBase->FirstScreen == scr; }
+/* in a window the other programs work meanwhile */
+static void rest(LONG e) { if (e <= 0 || !tport) return; treq.tr_node.io_Command = TR_ADDREQUEST; treq.tr_time.tv_secs = 0; treq.tr_time.tv_micro = e; DoIO((struct IORequest *)&treq); }
 static void focus(void) { if (infront() && IntuitionBase->ActiveWindow != win) ActivateWindow(win); }
 
 /* ---- a program ----------------------------------------------------------------- */
@@ -294,7 +321,7 @@ static int disk_in(const char *path, UBYTE *d, LONG z)
 	if (disk_mount(d, z)) { FreeVec(d); return 0; }
 	disk = d; return 1;
 }
-static const char *playing; static int ask(char *, int);
+static int ask(char *, int);
 static void change_disk(void)
 {
 	static char p[512]; UBYTE *d; LONG z;
@@ -346,7 +373,7 @@ static int run(const char *path, int want, ULONG limit)
 		memcpy(C.ram + 631, "RUN\r", 4); C.ram[198] = 4;
 	}
 	STRESSLOG("%s: display\n", FilePart((STRPTR)path));
-	if (!open_display(want)) { close_display(); disk_out(); fail("Can't open the screen."); return 20; }
+	if (!open_display(want)) { close_display(); disk_out(); fail(want >= D_WINDOW ? "Can't open the window." : "Can't open the screen."); return 20; }
 	memset(sb, 0, sizeof sb); memset(sn, 0, sizeof sn); memset(ss, 0, sizeof ss); C.v.shadow = shadow[0]; C.v.changed = dirty; C.v.top = top; C.v.height = height;
 	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
 	C.v.slow = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } t0 = due = mt = tick();
@@ -382,10 +409,10 @@ static int run(const char *path, int want, ULONG limit)
 		x = tick();
 		snd_frame(C.clk, due); C.v.show = skip ? 0 : show_line;
 		{ u32 c0 = C.clk; frame(); snd_done(c0, C.clk); }
-		if (!skip) { md++; if (showcpu) { light(); overlay(); } if (msgtime) show_message(); { ULONG w = limit ? tick() : 0; show_frame(); if (limit) { w = tick() - w; sent += w; ss[C.ram[0x2f0] & 15] += w; } } }
+		if (!skip) { md++; if (showcpu && !windowed) { light(); overlay(); } if (msgtime) show_message(); { ULONG w = limit ? tick() : 0; show_frame(); if (limit) { w = tick() - w; sent += w; ss[C.ram[0x2f0] & 15] += w; } } }
 		x = tick() - x; busy += x; mb += x;
 		mn++;
-		if (tick() - mt >= efreq) { ULONG e = tick() - mt; if (limit && nsec < 128) sec[nsec++] = (mb / (mn * step / 100)) | (D15.awake ? 0x8000 : 0); if (showcpu) meter(mb / (mn * step / 100), (md * efreq + e / 2) / e); mb = mn = md = 0; mt = tick(); }
+		if (tick() - mt >= efreq) { ULONG e = tick() - mt; if (limit && nsec < 128) sec[nsec++] = (mb / (mn * step / 100)) | (D15.awake ? 0x8000 : 0); { ULONG p = mb / (mn * step / 100), f = (md * efreq + e / 2) / e; if (windowed) titled(p, f); else if (showcpu) meter(p, f); } mb = mn = md = 0; mt = tick(); }
 		if (limit && C.ram[0x2f1] == 'B' && C.ram[0x2f2] == 'E' && C.ram[0x2f3] == 'N') { sb[C.ram[0x2f0] & 15] += x; sn[C.ram[0x2f0] & 15]++; }
 		 if (n >= limit / 2) half += x; if (x > step) over++; if (x > worst) { worst = x; wx = n; }
 		due += step;
@@ -393,6 +420,7 @@ static int run(const char *path, int want, ULONG limit)
 		else {
 			LONG d = tick() - due;
 			if (d > (LONG)step) { late++; if (skip < 3) skip++; else skip = 0; if (d > (LONG)(8 * step)) due = tick(); }
+			else if (windowed) { skip = 0; rest(-d); }
 			else { skip = 0; while ((LONG)(tick() - due) < -(LONG)(efreq / 60)) WaitTOF(); while ((LONG)(tick() - due) < 0); }
 		}
 		n++;
@@ -402,8 +430,8 @@ static int run(const char *path, int want, ULONG limit)
 	prof_stop();
 #endif
 	STRESSLOG("stop\n"); t = tick() - t0; snd_stop(); snd_close(); STRESSLOG("close\n");
-	close_display(); flash_save(path); disk_out(); reu_free(); STRESSLOG("done, %ld frames\n", n);
-	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, rtg ? "RTG" : "AGA");
+	i = windowed; close_display(); windowed = 0; flash_save(path); disk_out(); reu_free(); STRESSLOG("done, %ld frames\n", n);
+	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, i ? ww_info() : rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
 	if (limit && (cfg.sound == SND_PAULA || cfg.sound == SND_AHI)) { printf("  SID by software: %lu.%02lu%%, %lu blocks, %lu gaps, %lu drops\n", soft_time / (n * step / 100), soft_time / (n * step / 10000) % 100, soft_blocks, soft_gaps, soft_drops); printf("  queue:"); for (i = 0; i < 12; i++) printf(" %lu", soft_queue[i]); printf("\n"); }
 	else if (limit) printf("  sound: %u writes, %u interrupts, %u late, %u frames of voices, %u gaps\n", snd_events, snd_ints, snd_late, snd_digi, snd_gaps);
@@ -432,10 +460,14 @@ int main(int argc, char **argv)
 	hot_align();
 	if (argc && !(rd = ReadArgs((STRPTR)TEMPLATE, arg, NULL))) { PrintFault(IoErr(), (STRPTR)NAME); return 20; }
 	if (OpenDevice((STRPTR)"timer.device", UNIT_ECLOCK, (struct IORequest *)&treq, 0)) return 20;
+	treq.tr_node.io_Message.mn_ReplyPort = tport = CreateMsgPort(); treq.tr_node.io_Message.mn_Length = sizeof treq;
 	TimerBase = treq.tr_node.io_Device; LowLevelBase = OpenLibrary((STRPTR)"lowlevel.library", 40);
 	ui_load();
 	if (arg[A_AGA]) cfg.display = D_AGA;
 	if (arg[A_RTG]) cfg.display = D_RTG;
+	if (arg[A_WINDOW]) cfg.display = D_WINDOW;
+	if (arg[A_OVERLAY]) cfg.display = D_OVERLAY;
+	if (arg[A_SCALE]) { LONG n = *(LONG *)arg[A_SCALE]; cfg.size = n < 1 ? 0 : n > 4 ? 3 : n - 1; }
 	if (arg[A_JOY1]) cfg.port = 1;
 	if (arg[A_TRUE]) cfg.drive = 1;
 	if (arg[A_NOSOUND]) cfg.sound = SND_OFF;
@@ -460,5 +492,5 @@ int main(int argc, char **argv)
 	if (AslBase) CloseLibrary(AslBase);
 	if (LowLevelBase) CloseLibrary(LowLevelBase);
 	if (rd) FreeArgs(rd);
-	CloseDevice((struct IORequest *)&treq); return rc;
+	CloseDevice((struct IORequest *)&treq); if (tport) DeleteMsgPort(tport); return rc;
 }

@@ -7,6 +7,8 @@ A Commodore 64 emulator for the Amiga, written for the 68060.
 * No MMU, no FPU. Everything goes through the system: Intuition, P96,
   audio.device, timer.device, lowlevel.library.
 * Graphics cards (P96) and AGA. Only what changed is sent to the screen.
+* Or a window on the Workbench, of any depth; resizable if the card scales it (P96
+  PIP). It is slower: with a 68060 at 100 MHz, use the full screen, AGA or RTG.
 * PAL C64, 50 frames per second on any machine. The VIC-II works a line at a time
   and goes to single cycles only when a program needs it: badlines, sprites,
   opened borders, FLI and raster effects.
@@ -43,7 +45,7 @@ inside. Double click one, or choose it and press Return or Play. The cursor keys
 move through the list (Shift: a page, Ctrl: to the end). Save keeps the options,
 the drawer and the game in `C64060.prefs`. From the Shell:
 
-    C64060 [FILE] [AGA|RTG] [JOY1] [TRUEDRIVE] [NOSOUND|PAULA|AHI|AMIGASID|USBSID|SIDBLASTER] [REU] [SIDLOG file]
+    C64060 [FILE] [AGA|RTG|WINDOW|OVERLAY] [SCALE 1-4] [JOY1] [TRUEDRIVE] [NOSOUND|PAULA|AHI|AMIGASID|USBSID|SIDBLASTER] [REU] [SIDLOG file]
            [SID8580] [VOLUME 0-15] [FRAMES n] [FAST]
 
 The joystick or pad goes in port 2 of the Amiga; the keypad does the same (8, 2, 4,

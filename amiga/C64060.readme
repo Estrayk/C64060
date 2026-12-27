@@ -46,7 +46,8 @@ Features
 
 - PAL Commodore 64 at its real speed, 50 frames per second, however fast
   the Amiga is.
-- RTG (P96) and AGA full screen.
+- RTG (P96) and AGA full screen, or a window on the Workbench, that can
+  be resized if the graphics card scales it.
 - Programs (.prg), disks (.d64, .d81) and cartridges (.crt).
 - Disks load at once. When a game brings its own fast loader, a complete
   1541 takes over, with its own 6502, cycle by cycle.
@@ -127,6 +128,12 @@ List          Double-click a game to play it.
 Screen        Automatic: RTG if there is a P96 mode for it, or else AGA.
               AGA: full screen on the AGA chipset.
               RTG (P96): full screen on the graphics card.
+              Window: on the Workbench, with sharp pixels.
+              Window (card scaled): scaled by the graphics card. Drag the
+              corner to make it bigger or smaller; it keeps its shape. If
+              the card can't do it, the other window opens.
+              The windows are slower: see "The windows on the Workbench".
+Window size   From 1x (320 x 240) to 4x, if there is room for it.
 Joystick      The port of the C64 where it is. Most games want port 2.
 Sound         Off, SID of the Trinity, Paula, AHI, AmigaSID, USBSID-Pico
               or SIDBlaster-USB. AHI uses the mode of Unit 0 in the AHI
@@ -137,7 +144,7 @@ Volume        From 0 to 15.
 Full 1541     When needed: the 1541 only works when a game brings its own
               loader. Always: from the beginning, for a disk that doesn't
               load the other way. It takes as long as on a real C64.
-CPU and FPS   Shows them in the border.
+CPU and FPS   Shows them in the border, or in the title of the window.
 REU           No, or 16 MB: see "The memory expansion".
 Play          Plays the chosen game. F10 comes back to the list.
 Save          Keeps the drawer, the game and all the options.
@@ -204,6 +211,20 @@ Sonic runs at 50 frames per second. The demos that change the whole
 picture all the time go slower.
 
 
+The windows on the Workbench
+----------------------------
+
+A window needs much more of the 68060 than the full screen, more still if
+it is big or if the Workbench has many colours, and the other programs
+take their part too. For a 68060 at 100 MHz, play in full screen: AGA or
+RTG (P96).
+
+- The game goes on when you use another window. The keyboard only works
+  when its window is the active one.
+- CPU and FPS are in the title of the window.
+- The close gadget does the same as F10.
+
+
 Cards with a real SID (experimental)
 ------------------------------------
 
@@ -238,13 +259,17 @@ AmigaSID         https://github.com/call286/AmigaSID
 Shell
 -----
 
-C64060 [FILE] <game> [AGA | RTG] [JOY1] [TRUEDRIVE]
+C64060 [FILE] <game> [AGA | RTG | WINDOW | OVERLAY] [SCALE <n>]
+       [JOY1] [TRUEDRIVE]
        [NOSOUND | PAULA | AHI | AMIGASID | USBSID | SIDBLASTER]
        [SID8580] [VOLUME <n>] [REU] [SIDLOG <file>] [FRAMES <n>]
        [FAST]
 
 FILE          The game. Without it the window opens.
 AGA, RTG      Full screen on AGA or on the graphics card.
+WINDOW        In a window on the Workbench.
+OVERLAY       The same, scaled by the graphics card.
+SCALE         The size of the window, from 1 to 4.
 JOY1          The joystick in port 1 of the C64.
 TRUEDRIVE     The complete 1541 from the beginning.
 NOSOUND       No sound.
