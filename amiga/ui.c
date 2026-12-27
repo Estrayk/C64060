@@ -78,7 +78,7 @@ enum { G_DRAWER = 1, G_ASK, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND, G_SID, 
 /* The games of a drawer on the left, how to play them on the right */
 int ui_choose(void)
 {
-	static const char *disp[] = { "Automatic", "AGA", "RTG (P96)", "Window", "Window (card scaled)", 0 }, *size[] = { "1x", "2x", "3x", "4x", 0 }, *ports[] = { "Port 2", "Port 1", "Two joysticks", 0 }, *snd[] = { "Off", "SID of the Trinity", "Paula", "AHI", "AmigaSID", "USBSID-Pico", "SIDBlaster-USB", 0 },
+	static const char *disp[] = { "Automatic", "AGA", "RTG (P96)", "Window", "Window (card scaled)", 0 }, *size[] = { "1x", "2x", "3x", "4x", 0 }, *ports[] = { "Port 2", "Port 1", "Two joysticks", 0 }, *snd[] = { "Off", "Trinity SID core", "Paula", "AHI", "AmigaSID", "USBSID-Pico", "SIDBlaster-USB", 0 },
 		*sid[] = { "6581 (old)", "8580 (new)", 0 }, *drv[] = { "When needed", "Always", 0 }, *met[] = { "Hidden", "Shown", 0 }, *reu[] = { "No", "16 MB", 0 };
 	static struct TextAttr topaz = { (STRPTR)"topaz.font", 8, 0, 0 };
 	static char scanned[256], count[40]; static int started;

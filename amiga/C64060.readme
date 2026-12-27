@@ -93,7 +93,7 @@ Requirements
 - 68060 processor at 100 MHz.
 - AmigaOS 3.1 or better.
 - AGA, or a graphics card with P96.
-- trinity.library, only for the SID of the Trinity.
+- trinity.library, only for the Trinity SID core.
 - poseidon.library, only for the SID cards on USB.
 - ahi.device V4 or better, only for AHI sound.
 - 16 MB of free Fast RAM, in one piece, only for the REU.
@@ -144,7 +144,7 @@ Screen        Automatic: RTG if there is a P96 mode for it, or else AGA.
 Window size   From 1x (320 x 240) to 4x, if there is room for it.
 Joystick      The port of the C64 where it is. Most games want port 2. For
               two players, "Two joysticks": see "Controls".
-Sound         Off, SID of the Trinity, Paula (the default), AHI, AmigaSID,
+Sound         Off, Trinity SID core, Paula (the default), AHI, AmigaSID,
               USBSID-Pico or SIDBlaster-USB. AHI uses the mode of Unit 0
               in the AHI preferences. For the last three, see "Cards with
               a real SID".
