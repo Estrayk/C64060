@@ -1775,10 +1775,10 @@ op_30:	move.w	#$8080,d7		; BMI
 op_50:	tst.b	FV(a6)			; BVC
 	ifeq	MEM_MODE-4
 	bne.b	bv1
+	tst.b	NOEV(a6)		; ADC, SBC, BIT... can clear V too
+	bne.b	bvcut
 	cmp.b	#$fe,(a2)		; to itself: the next byte of the disk comes
 	bne.w	TAKEN			; at the end of this run. Whole rounds
-	tst.b	NOEV(a6)
-	bne.b	bvcut
 	subq.l	#1,d6
 	moveq	#3,d7
 	move.l	d6,d0
@@ -1800,6 +1800,10 @@ bv1:
 	cnop	0,4
 op_70:	tst.b	FV(a6)			; BVS
 	bne.w	TAKEN
+	ifeq	MEM_MODE-4
+	tst.b	NOEV(a6)
+	bne.b	bvcut
+	endif
 	NOTTAKEN
 tk0:	moveq	#0,d7
 	bra.w	TAKEN

@@ -188,6 +188,10 @@ void drive_write(int a, int x)
 
 /*---------------------------------------------------------------- time */
 /* up to the cycle t, or until it moves its lines with D.ahead */
+/* Some loaders (the new Bitfire) don't clear V with CLV, but with the sums that decode
+ * the bytes. When a branch finds V like that, each byte comes in its cycle for some
+ * seconds; without it, one that came before the sum could set V after it */
+static int exact;
 static void go(u32 t)
 {
 	u32 seen = D.t;         /* the events are done up to here: the CPU may be some cycles behind, with an opcode that is not to be done yet */
@@ -197,13 +201,13 @@ static void go(u32 t)
 		if ((s32)(e - D.vt) > 0) e = D.vt;
 		if (D.motor) {
 			int had = D.cpu.fv;
-			while ((s32)(seen - D.next) >= 0) byte();
+			while ((s32)(seen - D.next) >= 0) { byte(); if (exact) exact--; }
 			/* the program waits for the byte, or it has just come and it will wait for the next one */
-			if (D.writing || D.watch || (D.so && (!D.cpu.fv || !had))) { noev = 0; if ((s32)(e - D.next) > 0) e = D.next; if (D.watch && !--D.watch) D.cpu.idled = 0; }        /* a loop that is skipped does not read: it has to ask again, or it would not see SYNC */
+			if (D.writing || D.watch || (D.so && (!D.cpu.fv || !had || exact))) { noev = 0; if ((s32)(e - D.next) > 0) e = D.next; if (D.watch && !--D.watch) D.cpu.idled = 0; }        /* a loop that is skipped does not read: it has to ask again, or it would not see SYNC */
 		}
 		if (D.cpu.halt) { D.t = seen = e; continue; }
-		D.cpu.noev = noev; D.end = e; D.cpu.cycles = e - D.t; cpud_run(&D.cpu);
-		if (D.cpu.cut) { D.end -= D.cpu.cut; D.cpu.cut = 0; }
+		D.cpu.noev = noev && D.motor && D.so; D.end = e; D.cpu.cycles = e - D.t; cpud_run(&D.cpu);
+		if (D.cpu.cut) { D.end -= D.cpu.cut; D.cpu.cut = 0; if ((D.mem[D.cpu.pc] & 0xdf) == 0x50) exact = 200000; }
 		D.t = D.end - D.cpu.cycles;
 		seen = D.end; if ((s32)(D.t - seen) > 0) seen = D.t;
 		if (D.changed) return;
@@ -279,7 +283,7 @@ int drive_on(void)
 void drive_off(void)            /* and nothing is kept: the next game finds it as new */
 {
 	const u8 *rom = D.rom; int was = D.awake;
-	drive_flush(); memset(&D, 0, sizeof D); D.rom = rom; D.loaded = -1; booted = 0; memset(&C15, 0, sizeof C15); if (was) bank();
+	drive_flush(); memset(&D, 0, sizeof D); D.rom = rom; D.loaded = -1; booted = exact = 0; memset(&C15, 0, sizeof C15); if (was) bank();
 }
 
 /*---------------------------------------------------------------- disk.c talks to it */
