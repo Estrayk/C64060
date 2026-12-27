@@ -269,6 +269,10 @@ static void quick(void)
 static int iocode(void)
 {
 	struct cpu6502 *u = &C.cpu; u8 *p = C.ram + 131072; int pc = u->pc, op, n, i;
+	if (pc == 0xdd0c && C.c2.sdr == 0x40) {         /* RTI in the CIA, the end of the NMI of many samples: it reads $DD0D too */
+		int s = u->s & 255; u8 *z = C.ram + 0x100; C.end = C.clk + 2; u->cycles = 0; cia_read(&C.c2, 13, C.clk + 1);
+		u->p = (z[(s + 1) & 255] & ~0x10) | 0x20; u->pc = z[(s + 2) & 255] | z[(s + 3) & 255] << 8; u->s = 0x100 | ((s + 3) & 255); cpu6502_setp(u);
+		u->halt = u->noint = u->brtk = u->intf = 0; C.clk += 6; return 1; }
 	C.end = C.clk + 1; u->cycles = 0; op = c64_rd(pc);      /* a cycle for each byte: they may be timers */
 	if (op == 0x60) {       /* Impossible Mission calls to a RTS there, all the time */
 		int s = u->s & 255; u->pc = (C.ram[0x100 + ((s + 1) & 255)] | C.ram[0x100 + ((s + 2) & 255)] << 8) + 1; u->s = 0x100 | ((s + 2) & 255); u->halt = 0; C.clk += 6; return 1; }

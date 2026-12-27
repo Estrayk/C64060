@@ -571,6 +571,14 @@ void vic_write(int r, int v, u32 t)
 	if (r == 0x1a) { vic_sync(t + 1); V.r[r] = v; if (V.irq & v & 15) { if (!(V.irq & 0x80)) { V.irq |= 0x80; V.irq_t = t + 1; } } else V.irq &= 15; c64_resched(); return; }
 	if (r == 0x12) { if (v == V.r[r]) return; vic_sync(t + 1); V.r[r] = v; rastercheck(t + 1); c64_resched(); return; }
 	if (r >= 0x2f || r == 0x13 || r == 0x14 || r == 0x1e || r == 0x1f || (d = v ^ V.r[r]) == 0) return;
+	if (r == 0x11 && !(d & 0xf8) && !C.testing) vic_sync(t + 1);
+	if (r == 0x11 && !(d & 0xf8) && V.cyc == 2 && !V.exact && !V.always && !C.testing) {     /* the scroll, in the middle of a line, and neither this one nor the next one is a bad line before or after: it does nothing now */
+		int y = V.raster, o = v ^ d, i = 0; x = t - V.t0 + 1;
+		if (x > 1 && x < 55 && y && y < LINES - 1 && !((y ^ o) & 7) + !((y ^ v) & 7) + !((y + 1 ^ o) & 7) + !((y + 1 ^ v) & 7) == 0) {
+			while (i < V.nlog && V.log[i].reg != 0x11) i++;
+			if (i == V.nlog) { V.r[0x11] = R[0x11] = v; return; }
+		}
+	}
 	logwrite(r, v, t); if (r < 16 && r & 1) { V.ysel[V.r[r]] &= ~(1 << (r >> 1)); V.ysel[v] |= 1 << (r >> 1); } V.r[r] = v; x = t - V.t0 + 1;
 	if (V.nlog && (r == 0x11 || (r >= 0x16 && r <= 0x18) || r < 0x20 && x >= 54 || r >= 0x25 && x >= 54)) {
 		if (x > 0 && V.cyc == 2 && x < 16 && (x < 12 || r == 0x16 || r == 0x17 || ((V.r[0x11] ^ V.raster) & 7 && (r == 0x18 || (r == 0x11 && x < 14))))) C.vpre = 1; else if (r == 0x17 && x > 15 && x < 55) C.vn17++; else if (x > 15 && x < 64 && V.shadow && V.cyc == 2 && (r == 0x16 || (r == 0x11 && x > 54)

@@ -345,7 +345,7 @@ void STRESSLOG(const char *f, ...) { char b[300]; va_list a; BPTR h = Open((STRP
 static int run(const char *path, int want, ULONG limit)
 {
 	static UBYTE *rom[3]; static const char *names[] = { "PROGDIR:basic.901226-01.bin", "PROGDIR:kernal.901227-03.bin", "PROGDIR:characters.901225-01.bin" };
-	UBYTE *prg; LONG z, a; int i, skip = 0; int warned = 0, gone = 0, nsec = 0; static UWORD sec[128]; ULONG sent = 0, ss[16], n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0, mb = 0, mn = 0, md = 0, mt = 0, sb[16], sn[16];
+	UBYTE *prg; LONG z, a, lag = 0; int i, skip = 0, behind = 0, forgot = 0; int warned = 0, gone = 0, nsec = 0; static UWORD sec[128]; ULONG sent = 0, ss[16], n = 0, t0, t, due, step, busy = 0, worst = 0, late = 0, wx = 0, half = 0, over = 0, mb = 0, mn = 0, md = 0, mt = 0, sb[16], sn[16];
 	for (i = 0; i < 3; i++) if (!rom[i] && !(rom[i] = load(names[i], &z))) { char b[200]; sprintf(b, "I need this file next to the program:\n%s", names[i] + 8); fail(b); return 20; }
 	if (!D15.rom) {         /* the ROM of the drive is in two chips; without it, only the disks that use the KERNAL */
 		static UBYTE dos[16384]; UBYTE *a1 = load("PROGDIR:1541-c000.325302-01.bin", &z), *a2 = 0;
@@ -419,9 +419,16 @@ static int run(const char *path, int want, ULONG limit)
 		if (arg[A_FAST] || fast) { due = tick(); skip = 0; }
 		else {
 			LONG d = tick() - due;
-			if (d > (LONG)step) { late++; if (skip < 3) skip++; else skip = 0; if (d > (LONG)(8 * step)) due = tick(); }
-			else if (windowed) { skip = 0; rest(-d); }
-			else { skip = 0; while ((LONG)(tick() - due) < -(LONG)(efreq / 60)) WaitTOF(); while ((LONG)(tick() - due) < 0); }
+			if (d > (LONG)step) { late++; if (skip < 3) skip++; else skip = 0; } else skip = 0;
+			/* It keeps the time that it lost once, and if it needs nearly all the 68060 it would be
+			 * behind for ever: few pictures, and the sound late. Half a second like that: forget it */
+			if (d > (LONG)(step / 4)) {
+				if (!behind++) lag = d;
+				if (d > (LONG)(8 * step) || (behind >= 25 && (d <= (LONG)step || d > lag - (LONG)step))) { due = tick(); behind = skip = 0; forgot++; } else if (behind >= 25) behind = 0;
+			} else behind = 0;
+			if (d > 0) ;
+			else if (windowed) rest(-d);
+			else { while ((LONG)(tick() - due) < -(LONG)(efreq / 60)) WaitTOF(); while ((LONG)(tick() - due) < 0); }
 		}
 		n++;
 		if (limit && n >= limit) break;
@@ -431,7 +438,7 @@ static int run(const char *path, int want, ULONG limit)
 #endif
 	STRESSLOG("stop\n"); t = tick() - t0; snd_stop(); snd_close(); STRESSLOG("close\n");
 	i = windowed; close_display(); windowed = 0; flash_save(path); disk_out(); reu_free(); STRESSLOG("done, %ld frames\n", n);
-	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late, %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, (ULONG)C.v.slow, i ? ww_info() : rtg ? "RTG" : "AGA");
+	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late (%d), %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, forgot, (ULONG)C.v.slow, i ? ww_info() : rtg ? "RTG" : "AGA");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
 	if (limit && (cfg.sound == SND_PAULA || cfg.sound == SND_AHI)) { printf("  SID by software: %lu.%02lu%%, %lu blocks, %lu gaps, %lu drops\n", soft_time / (n * step / 100), soft_time / (n * step / 10000) % 100, soft_blocks, soft_gaps, soft_drops); printf("  queue:"); for (i = 0; i < 12; i++) printf(" %lu", soft_queue[i]); printf("\n"); }
 	else if (limit) printf("  sound: %u writes, %u interrupts, %u late, %u frames of voices, %u gaps\n", snd_events, snd_ints, snd_late, snd_digi, snd_gaps);

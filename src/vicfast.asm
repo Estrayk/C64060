@@ -576,7 +576,7 @@ dr00:
 	lea	(VLINESIG,a5,d7.l*4),a3
 	moveq	#0,d3
 	tst.l	VDISPLAY(a5)
-	beq.b	sg2
+	beq.b	sgi
 	tst.b	VDISP(a5)
 	bne.b	sg2
 	tst.l	VNLOG(a5)
@@ -592,7 +592,7 @@ sg1b:	move.l	VRC(a5),d3
 	ror.l	#4,d3
 	move.l	VROWSIG(a5),d0
 	eor.l	d0,d3
-	moveq	#0,d0
+sg1c:	moveq	#0,d0
 	add.l	VREGKEY(a5),d3
 	move.b	VSIDE(a5),d0
 	ror.l	#8,d0
@@ -604,6 +604,18 @@ sg1b:	move.l	VRC(a5),d3
 	beq.b	sg2
 	move.l	d3,(a2)
 	moveq	#0,d3
+	bra.b	sg2
+sgi:	tst.b	VDISP(a5)		; an idle line, with the same byte all along
+	bne.b	sg2
+	tst.l	VNLOG(a5)
+	bne.b	sg2
+	tst.l	VKEYBAD(a5)
+	beq.b	sgi1
+	jsr	_vic_key
+sgi1:	move.l	VIDLEPTR(a5),a0
+	move.l	#$5bd1e900,d3
+	move.b	(a0),d3
+	bra.b	sg1c
 sg2:	move.l	d3,(a3)
 	tst.l	VDISPLAY(a5)
 	bne.b	dr0b

@@ -21,6 +21,7 @@
 #include "../src/c64.h"
 #include "sound.h"
 #include "soft.h"
+#include "../src/sid.h"
 #include "cards.h"
 extern struct Device *TimerBase;
 
@@ -55,10 +56,10 @@ static void __attribute__((noinline)) serve(void)
 	if (!GetMsg(&port) || !running) { running = 0; return; }
 	ReadEClock(&e); now = e.ev_lo; next = now + freq / 200;
 	while (sidq_tail != sidq_head) {
-		struct sidev *q = &sidq[sidq_tail & (SIDQ - 1)]; u32 w = when(q->t);
+		struct sidev *q = &sidq[sidq_tail & (SIDQ - 1)]; u32 w; if (q->pad == 1) { sidq_tail++; continue; } w = when(q->t);
 		if ((s32)(w - now) > 25) { if ((s32)(next - w) > 0) next = w; break; }          /* some 35 microseconds before is good */
 		if ((s32)(now - w) > (s32)(freq / 100)) snd_late++;
-		buf[n++] = q->reg; buf[n++] = q->val; sidq_tail++; snd_events++;
+		buf[n++] = q->reg; buf[n++] = q->pad ? 8 : q->val; sidq_tail++; snd_events++;
 		if (n == 64) { buf[n] = 255; out(buf); n = 0; }
 	}
 	while (vq_tail != vq_head) {
@@ -108,8 +109,9 @@ static void put(BYTE *d, int len)
 	}
 	busy[b] = 1; nextbuf = (b + 1) % BUFS;
 }
-/* the volume between two cycles, as a sample */
-static void talk(u32 c0, u32 c1)
+/* the volume between two cycles, or some voices, as a sample */
+static u32 qfrom, qto; static int follow, quiet[3];
+static void talk(u32 c0, u32 c1, int voices)
 {
 	int i, k, n, out = 0; u32 step, t = c0; s32 v = lastvol << 8; const struct sidev *q = volq, *e = volq + volq_n; BYTE *d;
 	sfrac += (u32)((unsigned long long)(c1 - c0) * (freq * 5 / PER) * 65536 / 985248); n = sfrac >> 17 << 1; sfrac -= (u32)n << 16;
@@ -118,7 +120,8 @@ static void talk(u32 c0, u32 c1)
 	if (out >= BUFS - 1) { snd_gaps++; return; }            /* it goes behind */
 	if (!out) { if (talking) snd_gaps++; put(asamp + BUFS * BUFLEN, 200); }         /* some silence first, to have time */
 	d = asamp + nextbuf * BUFLEN; step = ((c1 - c0) << 8) / n; t = 0;
-	for (i = 0; i < n; i++) {
+	if (voices) { qfrom = sid_follow(c1, qfrom, qto, (signed char *)d, n, voices); follow = 0; }
+	else for (i = 0; i < n; i++) {
 		s32 s; t += step; while (q < e && (s32)(q->t - (c0 + (t >> 8))) < 0) { v = (q->val & 15) << 8; q++; }
 		dc += (v - dc) >> 7; s = (v - dc) * 17 >> 8; d[i] = s > 127 ? 127 : s < -128 ? -128 : s;
 	}
@@ -136,12 +139,26 @@ void snd_done(u32 c0, u32 c1)
 		for (i = m = 0; i < volq_n; i++) { int v = loud(volq[i].val); if (v != volwas) { volq[m].t = volq[i].t; volq[m].val = volwas = v; volq[m++].reg = 24; } }
 		card_frame(volq, m, anchor_c, anchor_e, cycles); snd_events += m; volq_n = 0; return;
 	}
+	/* a voice made with the waveforms? the card does not get them, but silence */
+	if (!usb) {
+		int c[3] = { 0, 0, 0 }, voices = 0; u32 k;
+		qto = sidq_head; follow = 1;
+		for (k = qfrom; k != qto; k++) { int r = sidq[k & (SIDQ - 1)].reg; if (r == 4) c[0]++; else if (r == 11) c[1]++; else if (r == 18) c[2]++; }
+		for (i = 0; i < 3; i++) if (c[i] >= 60 || (quiet[i] && c[i] >= 16)) voices |= 1 << i;
+		if (voices && digi_open()) {
+			for (k = qfrom; k != qto; k++) { struct sidev *q = &sidq[k & (SIDQ - 1)]; i = q->reg == 4 ? 0 : q->reg == 11 ? 1 : q->reg == 18 ? 2 : 3; if (voices >> i & 1) { if (!q->pad) q->pad = quiet[i] ? 1 : 2; quiet[i] = 1; } }
+			talk(c0, c1, voices); talking = 10;
+		} else if (voices) voices = 0; else if (!(c[0] + c[1] + c[2]) && (quiet[0] | quiet[1] | quiet[2]) && talking) { talk(c0, c1, 7 & (quiet[0] | quiet[1] << 1 | quiet[2] << 2)); if (!--talking) sfrac = 0; }
+		for (i = 0; i < 3; i++) if (quiet[i] && !(voices >> i & 1) && (c[i] || !talking)) { quiet[i] = 0; if (!c[i] && sidq_head - sidq_tail < SIDQ) { struct sidev *q = &sidq[sidq_head & (SIDQ - 1)]; q->t = c1; q->reg = i * 7 + 4; q->val = C.sid[i * 7 + 4]; q->pad = 0; sidq_head++; if (qfrom == sidq_head - 1) qfrom++; } }
+		if (follow) qfrom = sid_follow(c1, qfrom, qto, 0, 0, 0); else voices = 7;
+		if (voices) { for (i = 0; i < volq_n; i++) vol(volq[i].t, volq[i].val); if (volq_n) lastvol = volq[volq_n - 1].val & 15; volq_n = 0; return; }
+	}
 	if (volq_n >= 16 && digi_open()) {      /* it talks: the music stays at the same volume */
 		if (!talking) dc = (volq[0].val & 15) << 8;
 		for (i = m = 0; i < volq_n; i++) m += volq[i].val & 15;
-		talk(c0, c1); talking = 10; m = (m + volq_n / 2) / volq_n; vol(c0, (volq[0].val & 0xf0) | (m > 15 ? 15 : m));
+		talk(c0, c1, 0); talking = 10; m = (m + volq_n / 2) / volq_n; vol(c0, (volq[0].val & 0xf0) | (m > 15 ? 15 : m));
 	} else {
-		if (talking) { talk(c0, c1); if (!--talking) sfrac = 0; }
+		if (talking) { talk(c0, c1, 0); if (!--talking) sfrac = 0; }
 		for (i = 0; i < volq_n; i++) vol(volq[i].t, volq[i].val);
 	}
 	if (volq_n) lastvol = volq[volq_n - 1].val & 15;
@@ -177,7 +194,7 @@ void snd_start(void)
 	struct EClockVal e;
 	if (soft) { soft_start(); return; }
 	if ((!core && !zorro && !usb) || running) return;
-	sidq_tail = sidq_head; vq_tail = vq_head; volq_n = 0; volwas = -1; all(1); ReadEClock(&e); anchor_c = C.clk; anchor_e = e.ev_lo + freq / 40;
+	sidq_tail = sidq_head; vq_tail = vq_head; volq_n = 0; volwas = -1; all(1); sid_open(freq * 5 / PER, model); sid_state(C.sid, C.clk); qfrom = sidq_head; memset(quiet, 0, sizeof quiet); ReadEClock(&e); anchor_c = C.clk; anchor_e = e.ev_lo + freq / 40;
 	snd_events = snd_ints = snd_late = snd_digi = snd_gaps = 0; running = 1; C.sidon = 1;
 	if (usb) { UBYTE b[25]; vq_head = vq_tail = 0; memcpy(b, C.sid, 25); volwas = b[24] = loud(b[24]); card_start(b); return; }        /* it has no interrupt */
 	req.tr_time.tv_secs = e.ev_hi; req.tr_time.tv_micro = e.ev_lo + 100; req.tr_node.io_Command = TR_ADDREQUEST; SendIO((struct IORequest *)&req);

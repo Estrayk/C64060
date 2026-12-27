@@ -79,6 +79,15 @@ void cia_sync(struct cia *c, u32 t)
 		if (c->t[0].feed) c->t[0].cnt -= d; if (c->t[1].feed) c->t[1].cnt -= d;
 		c->t[0].run = c->t[1].run = 0; c->t[0].delay = c->cra; c->t[1].delay = c->crb; c->now = t; return;
 	}
+	{       /* timer A gets to zero once, all alone: the interrupt of the samples, thousands of times per second. As wrap() and then quiet() */
+		struct citimer *m = &c->t[0], *o = &c->t[1]; u32 k = m->cnt;
+		if ((c->cra & 0x29) == 1 && d > k && d - k < m->latch && k && m->feed == 15 && !(m->load | o->load | o->feed | (c->crb & 1) | (m->delay & 8)) && !c->icr1 && !c->sdrbits
+			&& (c->line || !(c->icr & c->mask & 31)) && d + 1 < c->todnext - c->now) {
+			m->cnt = m->latch - (d - k - 1); m->run = o->run = 0; m->delay = c->cra; o->delay = c->crb; m->pb ^= 1; c->icr |= 1;
+			if ((c->mask & 1) && !c->line) setline(c, c->now + k);
+			c->now = t; return;
+		}
+	}
 	for (i = 0; i < 2; i++) {
 		u32 p = c->t[i].latch + 1;
 		if ((i ? c->crb & 0x69 : c->cra & 0x29) == 1 && p < 40 && (s32)(t - c->now) > (s32)(6 * p + 40)) {

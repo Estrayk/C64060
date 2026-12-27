@@ -6,3 +6,4 @@ void sid_state(const u8 *regs, u32 cycle);      /* start here, with these regist
  * Returns how many samples, always even, not more than SID_MOST. */
 #define SID_MOST 1200
 int sid_make(u32 c1, short *out, int volume, int trim);
+u32  sid_follow(u32 c1, u32 from, u32 to, signed char *out, int n, int voices);
