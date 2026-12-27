@@ -40,8 +40,8 @@ int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_REU, A_WINDOW, A_OVERLAY, A_SCALE, A_TWO, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K,REU/S,WINDOW/S,OVERLAY/S,SCALE/K/N,TWOJOYS/S"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_REU, A_WINDOW, A_OVERLAY, A_SCALE, A_TWO, A_PALETTE, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K,REU/S,WINDOW/S,OVERLAY/S,SCALE/K/N,TWOJOYS/S,PALETTE/K"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
 static struct MsgPort *tport;
@@ -53,7 +53,12 @@ static struct Screen *scr; static struct Window *win; static UBYTE *blank, *plan
 static u32 shadow[256][40]; static u16 dirty[256];     /* the blocks of 32 pixels to send: bit 9 is the first */
 static u32 chip[256][10][4];   /* AGA: what there is on the screen, to write only the planes that change */
 static u16 pairs[256]; static ULONG drawn, lines_;
-static const UBYTE pal[16][3] = { {0,0,0},{255,255,255},{136,57,50},{103,182,189},{139,63,150},{85,160,73},{64,49,141},{191,206,114},{139,84,41},{87,66,0},{184,105,98},{80,80,80},{120,120,120},{148,224,137},{120,105,196},{159,159,159} };
+/* ours, and two of those that come with VICE: Colodore (colodore.com) and C64HQ */
+static const UBYTE palettes[PALETTES][16][3] = {
+	{ {0,0,0},{255,255,255},{136,57,50},{103,182,189},{139,63,150},{85,160,73},{64,49,141},{191,206,114},{139,84,41},{87,66,0},{184,105,98},{80,80,80},{120,120,120},{148,224,137},{120,105,196},{159,159,159} },
+	{ {0,0,0},{255,255,255},{150,40,46},{91,214,206},{159,45,173},{65,185,54},{39,36,196},{239,243,71},{159,72,21},{94,53,0},{218,95,102},{71,71,71},{120,120,120},{145,255,132},{104,100,255},{174,174,174} },
+	{ {10,10,10},{255,248,255},{133,31,2},{101,205,168},{167,59,159},{77,171,25},{26,12,146},{235,227,83},{169,75,2},{68,30,0},{210,128,116},{70,70,70},{139,139,139},{142,246,142},{77,145,209},{186,186,186} } };
+#define pal palettes[cfg.palette]
 
 /* ---- graphics card, full screen -------------------------------------------------
  * 320 x 240 if there is such a mode. Many modern cards have none: then a bigger one,
@@ -581,6 +586,7 @@ int main(int argc, char **argv)
 	if (arg[A_BLASTER]) cfg.sound = SND_BLASTER;
 	if (arg[A_LOG]) card_report();
 	if (arg[A_REU]) cfg.reu = 1;
+	if (arg[A_PALETTE]) { int k; for (k = 0; k < PALETTES; k++) if (!strcasecmp((char *)arg[A_PALETTE], palette_name[k])) cfg.palette = k; }
 	if (arg[A_8580]) cfg.sid8580 = 1;
 	if (arg[A_VOLUME]) { LONG v = *(LONG *)arg[A_VOLUME]; cfg.volume = v < 0 ? 0 : v > 15 ? 15 : v; }
 	if (arg[A_FILE]) { strncpy(path, (char *)arg[A_FILE], sizeof path - 1); direct = 1; }

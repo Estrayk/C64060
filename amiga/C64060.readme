@@ -156,6 +156,8 @@ Full 1541     When needed: the 1541 only works when a game brings its own
               load the other way. It takes as long as on a real C64.
 CPU and FPS   Shows them in the border, or in the title of the window.
 REU           No, or 16 MB: see "The memory expansion".
+Palette       The 16 colours: Default, softer, or Colodore and C64HQ, that
+              are known from VICE.
 Play          Plays the chosen game. F10 comes back to the list.
 Save          Keeps the drawer, the game and all the options.
 Quit          Leaves.
@@ -288,8 +290,8 @@ Shell
 C64060 [FILE] <game> [AGA | RTG | WINDOW | OVERLAY] [SCALE <n>]
        [JOY1 | TWOJOYS] [TRUEDRIVE]
        [NOSOUND | PAULA | AHI | AMIGASID | USBSID | SIDBLASTER]
-       [SID8580] [VOLUME <n>] [REU] [SIDLOG <file>] [FRAMES <n>]
-       [FAST]
+       [SID8580] [VOLUME <n>] [REU] [PALETTE <name>] [SIDLOG <file>]
+       [FRAMES <n>] [FAST]
 
 FILE          The game. Without it the window opens.
 AGA, RTG      Full screen on AGA or on the graphics card.
@@ -307,6 +309,7 @@ AMIGASID, USBSID, SIDBLASTER
 SID8580       The new SID.
 VOLUME        From 0 to 15.
 REU           The memory expansion, 16 MB.
+PALETTE       Default, Colodore or C64HQ.
 SIDLOG        Writes a report about the SID card in that file.
 FRAMES        Stops after so many frames and prints how fast it went.
 FAST          As fast as it can. To measure speed.
@@ -351,6 +354,7 @@ History
 -------
 
 1.4
+- Three palettes to choose from: Default, Colodore and C64HQ.
 - Microprose Soccer: the match flickered and stayed black. An interrupt at
   the top of the picture came a line late now and then.
 - Faster with many sprites, up to 14 % less work in games like It's Magic 2
