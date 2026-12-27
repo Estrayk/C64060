@@ -219,6 +219,9 @@ it is big or if the Workbench has many colours, and the other programs
 take their part too. For a 68060 at 100 MHz, play in full screen: AGA or
 RTG (P96).
 
+- Window (card scaled) is the faster of the two, and its size doesn't
+  matter: the graphics card does that work. With the other one, 1x is the
+  fastest and 3x or 4x lose frames when the whole picture moves.
 - The game goes on when you use another window. The keyboard only works
   when its window is the active one.
 - CPU and FPS are in the title of the window.
