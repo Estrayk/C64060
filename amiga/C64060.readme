@@ -2,11 +2,11 @@ Short:        Commodore 64 emulator, 68060, RTG and AGA
 Author:       Estrayk
 Uploader:     estrayk33@gmail.com
 Type:         misc/emu
-Version:      0.9
+Version:      1.0
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     68060 or Vampire, AGA or P96, C64 ROMs (not included)
 
-C64060 0.9
+C64060 1.0
 ==========
 
 C64060 is a Commodore 64 emulator written from scratch for the Amiga and
@@ -174,12 +174,12 @@ C64                      Amiga
 RUN/STOP                 Esc
 RESTORE                  Help
 CTRL                     Ctrl or Tab
-Commodore key            left Alt or left Amiga
+Commodore key            Alt
 CLR/HOME                 Del
 
 F9            changes the joystick to the other port of the C64
 F10           leaves the game
-Keypad *      another disk
+Left Amiga    another disk (alone; the * of the keypad does the same)
 Keypad (      shows or hides the CPU load, the FPS and the light
 Keypad )      full speed on and off
 
@@ -188,7 +188,8 @@ Disks
 -----
 
 The first program of the disk is loaded and started by itself. When a
-game asks for another side, press * on the keypad and choose it.
+game asks for another side, press the left Amiga key, or * on the
+keypad, and choose it.
 
 Your files are only read. If a game writes on its disk, or in its
 EasyFlash, GMod2 or GMod3 cartridge, a copy with the changes goes to the
@@ -321,5 +322,5 @@ Developed by Estrayk with the help of Claude (Anthropic).
 History
 -------
 
-0.9
-- First version.
+1.0 (27.12.2026)
+- First public version.

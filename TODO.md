@@ -1,14 +1,16 @@
 # To do
 
-## Before 1.0
+## Still to be confirmed after 1.0
 
-- [ ] Try on the real Amiga: another disk with `*` on the keypad.
+- [ ] Another disk with the left Amiga key, and with `*` on the keypad, on the real Amiga.
 - [ ] Listen to the SID by software, through Paula and AHI (also the voice of
       Impossible Mission).
-- [ ] Save a game in a real EasyFlash cartridge, leave and load it again.
+- [ ] Save a game in a real EasyFlash cartridge and in Sam's Journey (GMod2), leave and
+      load it again.
+- [ ] A real cartridge of RGCD, GMod3 and Zaxxon: only the small ones of `test/carts.py`
+      have been tried.
 - [ ] AmigaSID, USBSID-Pico and SIDBlaster-USB: nobody has heard them yet. See
       `test/cards.sh`, and the reports made with `SIDLOG`.
-- [ ] Version 1.0 and the final archive for Aminet.
 
 ## Later
 

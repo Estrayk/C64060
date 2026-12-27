@@ -33,7 +33,7 @@
 #include "soft.h"
 
 #include "ui.h"
-static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (26.12.2026)"; unsigned long __stack = 65536;
+static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (27.12.2026)"; unsigned long __stack = 65536;
 void v_c2pm(const u32 *, u32 *, u32 *, u32 *, u32 *, u32, u32 *);
 int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
@@ -195,7 +195,12 @@ static const UBYTE keymap[][2] = {
 	{0x20,10},{0x21,13},{0x22,18},{0x23,21},{0x24,26},{0x25,29},{0x26,34},{0x27,37},{0x28,42},{0x29,45},{0x2a,50},{0x2b,54},
 	{0x31,12},{0x32,23},{0x33,20},{0x34,31},{0x35,28},{0x36,39},{0x37,36},{0x38,47},{0x39,44},{0x3a,55},
 	{0x40,60},{0x41,0},{0x42,58},{0x44,1},{0x45,63},{0x46,51},{0x4c,64+7},{0x4d,7},{0x4e,2},{0x4f,64+2},{0x5e,40},{0x4a,43},
-	{0x50,4},{0x51,64+4},{0x52,5},{0x53,64+5},{0x54,6},{0x55,64+6},{0x56,3},{0x57,64+3},{0x60,15},{0x61,52},{0x63,58},{0x64,61},{0x65,61},{0x66,61} };
+	{0x50,4},{0x51,64+4},{0x52,5},{0x53,64+5},{0x54,6},{0x55,64+6},{0x56,3},{0x57,64+3},{0x60,15},{0x61,52},{0x63,58},{0x64,61},{0x65,61} };
+
+/* The left Amiga key asks for another disk when it is let go, and only if it was
+ * pressed alone: with others it belongs to the system (Amiga + M, Amiga + N) */
+static int alone;
+static int ontop(void) { return IntuitionBase->FirstScreen == win->WScreen; }
 
 static void input(void)
 {
@@ -209,8 +214,10 @@ static void input(void)
 			if (d && k == 0x58) port = 3 - port;
 			if (d && k == 0x5b) fast = !fast;
 			if (d && k == 0x5d) newdisk = 1;
+			if (d) alone = k == 0x66 && ontop();
+			else if (k == 0x66) { if (alone && ontop()) newdisk = 1; alone = 0; }
 			if (d && k == 0x5a) { showcpu = !showcpu; metered = 0; REDRAW }
-		} else if (cl == IDCMP_INACTIVEWINDOW) { paused = !windowed; memset(down, 0, 128); }     /* a window goes on */
+		} else if (cl == IDCMP_INACTIVEWINDOW) { paused = !windowed; memset(down, 0, 128); alone = 0; }     /* a window goes on */
 		else if (cl == IDCMP_CLOSEWINDOW) quit = 1;
 		else if (cl == IDCMP_REFRESHWINDOW) ww_refresh();
 		else if (cl == IDCMP_ACTIVEWINDOW) { paused = 0; if (!windowed) redraw(); }
