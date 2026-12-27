@@ -166,7 +166,6 @@ void snd_done(u32 c0, u32 c1)
 	if (usb) { card_frame(vq, vq_head, anchor_c, anchor_e, cycles); vq_head = 0; }
 }
 
-int snd_trinity(void) { struct Library *l = OpenLibrary((STRPTR)"trinity.library", 1); if (l) CloseLibrary(l); return l != 0; }
 int snd_open(ULONG e, int m, int how)
 {
 	if (how == SND_PAULA || how == SND_AHI) return soft = soft_open(how == SND_AHI, m);

@@ -137,9 +137,10 @@ Screen        Automatic: RTG if there is a P96 mode for it, or else AGA.
               The windows are slower: see "The windows on the Workbench".
 Window size   From 1x (320 x 240) to 4x, if there is room for it.
 Joystick      The port of the C64 where it is. Most games want port 2.
-Sound         Off, SID of the Trinity, Paula, AHI, AmigaSID, USBSID-Pico
-              or SIDBlaster-USB. AHI uses the mode of Unit 0 in the AHI
-              preferences. For the last three, see "Cards with a real SID".
+Sound         Off, SID of the Trinity, Paula (the default), AHI, AmigaSID,
+              USBSID-Pico or SIDBlaster-USB. AHI uses the mode of Unit 0
+              in the AHI preferences. For the last three, see "Cards with
+              a real SID".
 SID           6581 (old) or 8580 (new). With Paula and AHI only the mixed
               waveforms are different. The cards use the chip they have.
 Volume        From 0 to 15.

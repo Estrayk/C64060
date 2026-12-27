@@ -18,7 +18,7 @@
 #include "sound.h"
 
 extern struct Library *AslBase; struct Library *GadToolsBase;
-struct config cfg = { D_AUTO, 2, -1, 0, 15, 0, 1, 0, 1, "", "" };
+struct config cfg = { D_AUTO, 2, SND_PAULA, 0, 15, 0, 1, 0, 1, "", "" };
 
 /* ---- the file with the settings ------------------------------------------------ */
 #define PREFS "PROGDIR:" NAME ".prefs"
@@ -38,7 +38,7 @@ void ui_load(void)
 	}
 	Close(f);
 none:
-	if (cfg.sound < 0) cfg.sound = snd_trinity() ? SND_TRINITY : SND_PAULA;
+	return;
 }
 static int save(void)
 {
