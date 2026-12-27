@@ -75,7 +75,8 @@ Everything has been developed and tested on a real Amiga 1200 with:
 - Trinity 1260 (68060)
 - ATI Radeon 9250 PCI
 
-A friend has also tried it on a Vampire V4, and everything works.
+Friends have also tried it on a Vampire V4 and on an AmigaOne X5000 with
+AmigaOS 4, and it works on both.
 
 We have tried hundreds of games, and the great majority run at 50 frames
 per second on a 68060 at 100 MHz.
