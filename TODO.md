@@ -35,15 +35,16 @@
 - [ ] Trinity: the real time buffer of the SID, when its core uses it.
 - [ ] Try it on a Vampire.
 
-## In progress (branch `breath`)
+## Demos
 
-- [ ] Star Wars by Censor: the breath at the start. It chooses the waveform of two voices
-      7800 times per second, counting on the exact phase. Now it is a sample, `sid_follow()`,
-      and Paula plays it; in Paula and AHI `sid_make()` puts each change in its cycle. It
-      still takes about 100 % of a 68060 at 93 MHz; without sound it was 97 % and is 80 %.
-- [ ] Biba 3 side A gives other pictures than before since the changes of this branch
-      (idle lines with a signature, `$D011` in the middle of a line, timer A in one go,
-      RTI at `$DD0C`): find which one before it goes to main.
-- [ ] The black monitor with the Radeon: `tools/radregs.c` prints its video registers. Not
-      seen again on 27-12-2026, from the icon or the Shell, with the old and the new version.
-- [ ] Then all the demos and games again, before and after.
+This emulator is for games: the demos come second. Written here, but not to be done now.
+
+- [ ] Star Wars by Censor: the stormtroopers with the bobs take about 160 % of a 68060 at
+      93 MHz, and the breath at the start about 100 % with sound (80 % without it).
+- [ ] Wonderland XI side 1: a letter that changes while it is being drawn can leave a few
+      pixels of the old one in two lines.
+
+## Radeon
+
+- [ ] The black monitor: `tools/radregs.c` prints its video registers. Not seen again on
+      27-12-2026, from the icon or the Shell, with the old and the new version.
