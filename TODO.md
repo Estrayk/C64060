@@ -2,7 +2,7 @@
 
 ## Still to be confirmed after 1.0
 
-- [ ] Another disk with the left Amiga key, and with `*` on the keypad, on the real Amiga.
+- [x] Another disk with the left Amiga key, on the real Amiga.
 - [ ] Listen to the SID by software, through Paula and AHI (also the voice of
       Impossible Mission).
 - [ ] Save a game in a real EasyFlash cartridge, leave and load it again. (GMod2 is
