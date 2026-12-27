@@ -5,8 +5,8 @@
 - [ ] Another disk with the left Amiga key, and with `*` on the keypad, on the real Amiga.
 - [ ] Listen to the SID by software, through Paula and AHI (also the voice of
       Impossible Mission).
-- [ ] Save a game in a real EasyFlash cartridge and in Sam's Journey (GMod2), leave and
-      load it again.
+- [ ] Save a game in a real EasyFlash cartridge, leave and load it again. (GMod2 is
+      right: Sam's Journey saves, on the real Amiga.)
 - [ ] A real cartridge of RGCD, GMod3 and Zaxxon: only the small ones of `test/carts.py`
       have been tried.
 - [ ] AmigaSID, USBSID-Pico and SIDBlaster-USB: nobody has heard them yet. See
