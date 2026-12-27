@@ -1,6 +1,6 @@
 # To do
 
-## Still to be confirmed after 1.0
+## Still to be confirmed
 
 - [x] Another disk with the left Amiga key, on the real Amiga.
 - [ ] Listen to the SID by software, through Paula and AHI (also the voice of

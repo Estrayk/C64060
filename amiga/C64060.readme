@@ -2,11 +2,11 @@ Short:        Commodore 64 emulator, 68060, RTG and AGA
 Author:       Estrayk
 Uploader:     estrayk33@gmail.com
 Type:         misc/emu
-Version:      1.0
+Version:      1.1
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     68060 or Vampire, AGA or P96, C64 ROMs (not included)
 
-C64060 1.0
+C64060 1.1
 ==========
 
 C64060 is a Commodore 64 emulator written from scratch for the Amiga and
@@ -326,6 +326,11 @@ Developed by Estrayk with the help of Claude (Anthropic).
 
 History
 -------
+
+1.1 (27.12.2026)
+- Graphics cards without a mode of 320 x 240: the picture was small, in a
+  corner. Now it is scaled, in 640 x 480 or more, full screen.
+- Without a file of settings the sound is Paula.
 
 1.0 (27.12.2026)
 - First public version.
