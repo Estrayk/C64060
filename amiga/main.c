@@ -245,28 +245,26 @@ static UBYTE *load(const char *n, LONG *z)
 	if (s > 0 && (p = AllocVec(s, MEMF_ANY)) && Read(f, p, s) != s) { FreeVec(p); p = 0; }
 	Close(f); *z = s; return p;
 }
-/* What a game writes in the flash of an EasyFlash, or in the memory of a GMod2, goes to Saves/<cartridge>.sav:
+/* What a game writes in the flash of an EasyFlash, or in the memory of a GMod2 or GMod3, goes to Saves/<cartridge>.sav:
  * only the parts that are not as they were. chip, bank, 8K */
 static void savename(char *b, const char *path) { char *p; strcpy(b, "PROGDIR:Saves/"); strncat(b, (char *)FilePart((STRPTR)path), 80); if ((p = strrchr(b, '.'))) *p = 0; strcat(b, ".sav"); }
-static int saves(void) { return C.cart.type == 32 || C.cart.type == 60; }
 static void flash_load(const char *path)
 {
-	char b[120]; UBYTE *d, *p; LONG z; savename(b, path);
-	if (!saves() || !(d = load(b, &z))) return;
-	if (z > 8 && !memcmp(d, "C64FLASH", 8)) for (p = d + 8; p + 8194 <= d + z; p += 8194) if (p[0] < 2 && p[1] < C.cart.banks + (C.cart.type == 60)) {
-		memcpy(cart_data(p[0], p[1]), p + 2, 8192); if (p[0]) memcpy(cart_data(1, p[1]) + 0x4000, p + 2, 8192); C.cart.dirty[p[0]][p[1]] = 2; }
+	char b[120]; UBYTE *d, *p, *q, *k; LONG z; savename(b, path);
+	if (!cart_piece(0, 0, &k) || !(d = load(b, &z))) return;
+	if (z > 8 && !memcmp(d, "C64FLASH", 8)) for (p = d + 8; p + 8194 <= d + z; p += 8194) if ((q = cart_piece(p[0], p[1], &k))) {
+		memcpy(q, p + 2, 8192); if (C.cart.type == 32 && p[0]) memcpy(q + 0x4000, p + 2, 8192); *k = 2; }
 	FreeVec(d);
 }
 static void flash_save(const char *path)
 {
-	char b[120]; int i, n = 0; BPTR f; savename(b, path);
-	if (!saves()) return;
-	for (i = 0; i < 256; i++) if (C.cart.dirty[i >> 7][i & 127] == 1) n = 1;
+	char b[120]; int i, n = 0; BPTR f; UBYTE *q, *k; savename(b, path);
+	for (i = 0; i < 2048; i++) if (cart_piece(i >> 7, i & 127, &k) && *k == 1) n = 1;
 	if (!n) return;
 	if ((f = Lock((STRPTR)"PROGDIR:Saves", SHARED_LOCK)) || (f = CreateDir((STRPTR)"PROGDIR:Saves"))) UnLock(f);
 	if (!(f = Open((STRPTR)b, MODE_NEWFILE))) { fail("Can't write in the Saves drawer."); return; }
 	Write(f, (APTR)"C64FLASH", 8);
-	for (i = 0; i < 256; i++) if (C.cart.dirty[i >> 7][i & 127]) { UBYTE h[2]; h[0] = i >> 7; h[1] = i & 127; Write(f, h, 2); Write(f, cart_data(h[0], h[1]), 8192); }
+	for (i = 0; i < 2048; i++) if ((q = cart_piece(i >> 7, i & 127, &k)) && *k) { UBYTE h[2]; h[0] = i >> 7; h[1] = i & 127; Write(f, h, 2); Write(f, q, 8192); }
 	Close(f);
 }
 /* The disks of the user are only read: if a game writes, the whole disk goes to

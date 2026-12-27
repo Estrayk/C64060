@@ -288,6 +288,7 @@ int c64_trap(void)
 {
 	struct cpu6502 *u = &C.cpu; int pc = u->pc, a = u->a, v, i, sp = u->s & 255;
 	if (C.reu.on) { reu_dma(); return 1; }
+	if (pc >= 0x8000 && pc < 0xa000 && u->pcmap[pc >> 12 & 1] == 131072 && cart_half(pc)) { u->halt = 0; return 1; }     /* Zaxxon */
 	if (pc >= 0xd000 && pc < 0xe000 && u->io && u->pcmap[5] == 131072) return iocode();
 	if (!D.img || u->pcmap[6] != 131072) return 0;
 	for (i = 0; i < 8 && traps[i] != pc; i++);

@@ -106,5 +106,5 @@ int  disk_mount(u8 *image, u32 size); void disk_eject(void); void disk_start(voi
 void cpud_run(struct cpu6502 *); void cpud_setp(struct cpu6502 *);
 int  drive_boot(void); int drive_on(void); void drive_off(void); void drive_sync(u32 t); void drive_bus(int atn, int clk, int data); int drive_lines(void); u32 c64_ahead(int n); int drive_command(int sec, const u8 *p, int n); void drive_wait(u32 max); void drive_replay(int sa, const u8 *name, int n, u32 want, int closed); void drive_newtrack(void); void drive_poke(int a, int v); void drive_newdisk(void); void drive_flush(void); int drive_read(int a); void drive_write(int a, int v); u32 c64_now(void); void ctime_set(u32 t); int disk_real(void);
 int  cart_load(const u8 *d, u32 size); void cart_free(void); void cart_reset(void); void cart_map(int p);
-void cart_write(int a, int v); int cart_read(int a); void cart_flash(int a, int v); int c64_read(int a); void c64_write(int a, int v); int c64_rd(int a); void c64_wr(int a, int v); int cart_id(int a); u8 *cart_data(int chip, int bank);
+void cart_write(int a, int v); int cart_read(int a); int cart_half(int a); u8 *cart_piece(int h, int l, u8 **dirty); void cart_flash(int a, int v); int c64_read(int a); void c64_write(int a, int v); int c64_rd(int a); void c64_wr(int a, int v); int cart_id(int a); u8 *cart_data(int chip, int bank);
 #endif

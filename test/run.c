@@ -10,7 +10,7 @@
 static const u8 pal[16][3] = { {0,0,0},{255,255,255},{136,57,50},{103,182,189},{139,63,150},{85,160,73},{64,49,141},{191,206,114},{139,84,41},{87,66,0},{184,105,98},{80,80,80},{120,120,120},{148,224,137},{120,105,196},{159,159,159} };
 static u8 pic[312 * 504];
 static void show(int y, const u32 *c) { int i, j; for (i = 0; i < 48; i++) for (j = 0; j < 8; j++) pic[y * 504 + 68 + i * 8 + j] = c[i] >> (28 - 4 * j) & 15; }
-static u8 *load(const char *n, int *z) { FILE *f = fopen(n, "rb"); u8 *p = malloc(1200000); if (!f) return 0; *z = fread(p, 1, 1200000, f); fclose(f); return p; }
+static u8 *load(const char *n, int *z) { FILE *f = fopen(n, "rb"); u8 *p = malloc(17500000); if (!f) return 0; *z = fread(p, 1, 17500000, f); fclose(f); return p; }
 static u8 *rom(const char *d, const char *n) { char b[300]; int z; sprintf(b, "%s/%s", d, n); return load(b, &z); }
 /* REU=file or REU=-: 16 MB */
 static void expand(void) { static u8 *m; const char *n = getenv("REU"); int z; if (!n) return; if (!m) m = malloc(1 << 24); memset(m, 0, 1 << 24); if (*n != '-') { FILE *f = fopen(n, "rb"); if (f) { z = fread(m, 1, 1 << 24, f); fclose(f); } } C.reu.mem = m; }
@@ -57,7 +57,7 @@ int main(int c, char **v)
 			C.v.always = getenv("ALWAYS") != 0;
 			for (i = 0; i < 50; i++) { C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8); if (getenv("KEYS")) { const char *q = getenv("KEYS"); int a, b; while (sscanf(q, "%d:%d", &a, &b) == 2) { if (s == a && i < 10) { if (b < 64) C.keys[b >> 3] |= 1 << (b & 7); else C.joy2 = ~(b - 64); } if (!(q = strchr(q, ','))) break; q++; } } if (getenv("SKIPF")) C.v.show = i & 1 ? diff : 0; if (getenv("SYNCL")) { u32 f = C.v.frames; while (C.v.frames == f) { c64_line(); if (D15.awake) drive_sync(C.clk); } } else bench_frame(); aw += D15.awake; send(); if (film && s >= atoi(getenv("FROM"))) fwrite(screen, 1, sizeof screen, film); }
 			if (getenv("DUMP") && s == atoi(getenv("DUMP"))) {      /* the memory of both and where the processors are */
-				FILE *f = fopen("/tmp/dump.ram", "wb"); fwrite(C.ram, 1, 65536, f); fclose(f); f = fopen("/tmp/dump.d", "wb"); fwrite(D15.cpu.mem, 1, 2048, f); fclose(f);
+				FILE *f = fopen("/tmp/dump.ram", "wb"); fwrite(C.ram, 1, 65536, f); fclose(f); f = fopen("/tmp/dump.d", "wb"); if (D15.cpu.mem) fwrite(D15.cpu.mem, 1, 2048, f); fclose(f);
 				printf("port %02x cia2 pra %02x ddra %02x vic", C.port, C.c2.pra, C.c2.ddra); for (i = 0; i < 47; i++) printf(" %02x", C.v.r[i]); puts("");
 				for (i = 0; i < (getenv("DUMPN") ? atoi(getenv("DUMPN")) : 4000); i++) { c64_line(); if (D15.awake) drive_sync(C.clk); printf("pc %04x s %02x a %02x x %02x y %02x d %04x a %02x x %02x y %02x line %u clk %u\n", C.cpu.pc, C.cpu.s & 255, C.cpu.a, C.cpu.x, C.cpu.y, D15.cpu.pc, D15.cpu.a, D15.cpu.x, D15.cpu.y, C.v.raster, C.clk); }
 			}

@@ -17,7 +17,7 @@ A Commodore 64 emulator for the Amiga, written for the 68060.
   complete 1541 takes over: its 6502, both VIAs, the head and the GCR, cycle by
   cycle. `Full 1541` uses it from the beginning.
 * Cartridges: normal (8K, 16K, Ultimax), Ocean, Magic Desk, Dinamic, C64 Game
-  System, EasyFlash and GMod2. The last two can also be written.
+  System, Zaxxon, RGCD, EasyFlash, GMod2 and GMod3. The last three can also be written.
 * Sound: the SID core of the Trinity cards, 6581 or 8580; or a SID made by the
   68060, through Paula (14 bits) or AHI (16 bits). The one by software has no
   filters and no ring modulation. Digitised voices are played too.
