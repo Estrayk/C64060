@@ -27,7 +27,7 @@ A Commodore 64 emulator for the Amiga, written for the 68060.
 
 ## Needs
 
-68060 at 100 MHz or a Vampire, AmigaOS 3.1 or better, AGA or a P96 graphics card, and the ROMs of the C64
+68060 at 100 MHz, AmigaOS 3.1 or better, AGA or a P96 graphics card, and the ROMs of the C64
 next to the program:
 
     basic.901226-01.bin
