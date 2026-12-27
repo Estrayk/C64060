@@ -9,10 +9,11 @@
 	xdef	_c64_read
 	xdef	_c64_write
 	xdef	_vic_rowsum
+	xdef	_vic_early
 	xref	_c64_rd,_c64_wr,_vic_idle,_vic_flatch,_vic_key,_vic_lut,_v_lutN,_v_lutS,_v_lutC,_v_lutT
 	xref	_vic_pre,_vic_take17,_vic_sides,_vic_edges,_vic_late
 	xref	_C,_vic_sync_c,_vic_halt_c,_vic_fastline,_vic_setup,_vic_latch
-	xref	_vic_sprsetup,_vic_touch,_vic_hit,_vic_raise,_v_line,_v_sprite,_v_diff
+	xref	_vic_sprsetup,_vic_touch,_vic_hit,_vic_raise,_v_line,_v_sprite,_v_spritep,_v_spritef,_v_diff
 	include	"offs.i"
 LCYC	equ	63
 LINES	equ	312
@@ -706,7 +707,13 @@ lu6:	jsr	_v_lutS
 lu7:	addq.l	#4,sp
 	moveq	#0,d0
 	move.b	VDISP(a5),d0
-	beq.b	lu9
+	beq.w	lu9
+	tst.b	COLLW(a5)		; and nobody asks for the collisions?
+	bne.b	fg0
+	move.b	VLR+$1b(a5),d1
+	and.b	d0,d1
+	beq.w	lu9			; and they are all in front
+fg0:
 ; the foreground, only where there are sprites
 	cmp.l	VSPRSET(a5),d0
 	bne.b	fg1
@@ -1135,6 +1142,13 @@ ou2:	move.l	a2,-(sp)
 	addq.l	#8,sp
 	rts
 
+; int vic_early(void): the line that is being drawn, before it ends. 0 = it could not
+_vic_early:
+	movem.l	d2-d7/a2-a6,-(sp)
+	lea	_C,a5
+	bsr.w	line
+	movem.l	(sp)+,d2-d7/a2-a6
+	rts
 ; void v_sprites(void): the sprites of V.disp in lbuf
 _v_sprites:
 	movem.l	d2-d7/a2-a6,-(sp)
@@ -1142,7 +1156,7 @@ _v_sprites:
 	bsr.b	spr
 	movem.l	(sp)+,d2-d7/a2-a6
 	rts
-; keeps d5-d7, a5
+; keeps d5-d7, a5. a6: how to draw them
 	cnop	0,16
 spr:	movem.l	d5-d7,-(sp)
 	moveq	#0,d0
@@ -1155,8 +1169,16 @@ sr1:	jsr	_vic_sprsetup
 sr2:	moveq	#0,d7
 	move.b	VSPRVIS(a5),d7
 	beq.w	sr9
+	lea	_v_sprite,a6
 	move.l	VSPRHI(a5),d1
 	move.l	VSPRLO(a5),d0
+	tst.b	COLLW(a5)
+	bne.b	sr2b
+	move.b	VLR+$1b(a5),d2		; nobody asks what they touch: it is quicker
+	and.b	d7,d2
+	beq.b	sr6			; and no one is behind the graphics
+	bra.b	sr3b
+sr2b:
 	move.l	VSPM(a5),a0
 	sub.l	d0,d1
 	moveq	#0,d2
@@ -1164,10 +1186,10 @@ sr2:	moveq	#0,d7
 sr3:	move.l	d2,(a0)+
 	subq.l	#1,d1
 	bgt.b	sr3
-	move.l	VXS(a5),d3		; the scroll moves the foreground too
+	move.l	VSPRHI(a5),d1
+sr3b:	move.l	VXS(a5),d3		; the scroll moves the foreground too
 	beq.b	sr6
 	lsl.l	#2,d3
-	move.l	VSPRHI(a5),d1
 	moveq	#44,d2
 	cmp.l	d2,d1
 	ble.b	sr4
@@ -1207,10 +1229,16 @@ sr7:	btst	d5,d7
 	beq.b	sr8			; it is empty
 	clr.l	40(a2)
 	clr.l	44(a2)
-	btst	d5,VSPRWIDE(a5)
+	tst.b	COLLW(a5)
+	bne.b	sr7a
+	lea	_v_spritef,a6		; in front of the graphics
+	tst.l	36(a2)
+	beq.b	sr7a
+	lea	_v_spritep,a6		; or behind
+sr7a:	btst	d5,VSPRWIDE(a5)
 	bne.b	wide
 	move.l	a2,-(sp)
-	jsr	_v_sprite
+	jsr	(a6)
 	addq.l	#4,sp
 	move.l	40(a2),d0
 	move.l	44(a2),d1
@@ -1255,7 +1283,7 @@ wi1:	subq.l	#8,sp
 	move.w	(a0,d1.l*2),4(a4)
 	move.l	a4,12(a2)
 	move.l	a2,-(sp)
-	jsr	_v_sprite
+	jsr	(a6)
 	addq.l	#4,sp
 	move.l	40(a2),d2
 	move.l	44(a2),d3
@@ -1267,7 +1295,7 @@ wi1:	subq.l	#8,sp
 	clr.l	44(a4)
 	move.l	a0,12(a4)
 	move.l	a4,-(sp)
-	jsr	_v_sprite
+	jsr	(a6)
 	addq.l	#4,sp
 	or.l	40(a4),d2
 	or.l	44(a4),d3

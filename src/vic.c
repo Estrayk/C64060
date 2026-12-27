@@ -36,10 +36,11 @@ static void raise_(int bit, u32 t) { VP; C.evok = 0; V.irq |= bit; if ((V.irq & 
 void vic_raise(u32 t) { raise_(1, t); }
 static void rastercheck(u32 t) { VP; int h = V.raster == cmpline(); if (h && !V.rasterhit) raise_(1, t); V.rasterhit = h; }
 
+static int collt, collreads;
 void vic_reset(void)
 { VP;
 	void (*o)(int, const u32 *) = V.show; u32 t = V.t, *sh = V.shadow; u16 *ch = V.changed; int tp = V.top, he = V.height; int i, j;
-	memset(&V, 0, sizeof V); V.show = o; V.shadow = sh; V.changed = ch; V.top = tp; V.height = he; V.t = t; V.cyc = 1; V.vborder = 1; V.mborder = 1; V.expf = 255; V.bafrom = 99; V.dirty = 1; V.latch = 1; memset(V.solid, 255, sizeof V.solid); V.ysel[0] = V.ylin[0] = 255;
+	memset(&V, 0, sizeof V); collreads = collt = 0; if (C.testing) C.collw = collt = 1, collreads = 20; V.show = o; V.shadow = sh; V.changed = ch; V.top = tp; V.height = he; V.t = t; V.cyc = 1; V.vborder = 1; V.mborder = 1; V.expf = 255; V.bafrom = 99; V.dirty = 1; V.latch = 1; memset(V.solid, 255, sizeof V.solid); V.ysel[0] = V.ylin[0] = 255;
 	V.kind[0] = V.kind[0x30] = V.kind[51] = V.kind[55] = V.kind[247] = V.kind[251] = 1; V.xmc = xmc; V.xhi = xhi; V.vl = &vl; V.wl = wl; V.lut = (u32 (*)[2])(((unsigned long)lut_ + 15) & ~15UL); V.fcells = (u32 *)(((unsigned long)fcells_ + 15) & ~15UL); for (i = 0; i < NLUT; i++) V.lutkey[i] = -1; V.fmode = 0; V.idle8 = idle8; V.idle320 = idle320; V.idleval = -1;
 	cells = (u32 *)(((unsigned long)cells_ + 15) & ~15UL); lbuf = (u32 *)(((unsigned long)lbuf_ + 15) & ~15UL); fg = (u32 *)(((unsigned long)fg_ + 15) & ~15UL); V.lbuf = lbuf; V.fg = fg; V.spm = spm;
 	memset(tab, 0, sizeof tab); memset(stab, 0, sizeof stab);
@@ -152,9 +153,13 @@ static void hborder(int a, int b, int col) { for (; a < b && a & 7; a++) lbuf[a 
 /*---------------------------------------------------------------- one cycle */
 /* Sprites 3-7 are read in cycles 1-10 of the next line, but the program can not do anything in between */
 static void next37(void) { VP; int i; if (V.dma >> 3) for (i = 3; i < 8; i++) if (V.dma >> i & 1) fetch(i); }
+/* What touches what takes time, and few programs ask for it: without them, only one frame in
+ * sixteen looks, because the chip keeps it until somebody reads it. Somebody does: always, for
+ * some seconds, or for ever if it is not only once or twice, as many do at the start */
+static void collided(int n) { C.collw = 1; collt = 1000; if (collreads < 20) collreads += n; }
 static void cycle1(void)
 { VP;
-	if (V.raster == LINES - 1) { V.raster = 0; V.vcbase = 0; V.den = 0; V.frames++; if (V.r[0x1a] & 6) C.collw = 200; else if (C.collw) C.collw--; if (D15.awake) drive_sync(C.clk); if (C.disk.autorun && D15.always) disk_autorun(); V.linesig[V.frames * 5 % LINES] = 0; if (V.lutcool && !--V.lutcool) V.dirty = 1; V.lutn = 0; C.evok = C.c1.nxtok = C.c2.nxtok = 0; /* no CIA goes for too long without being done */ } else V.raster++;
+	if (V.raster == LINES - 1) { V.raster = 0; V.vcbase = 0; V.den = 0; V.frames++; if (V.r[0x1a] & 6) collided(0); else if (collt && collreads < 20) collt--; C.collw = collt || !(V.frames & 15); if (D15.awake) drive_sync(C.clk); if (C.disk.autorun && D15.always) disk_autorun(); V.linesig[V.frames * 5 % LINES] = 0; if (V.lutcool && !--V.lutcool) V.dirty = 1; V.lutn = 0; C.evok = C.c1.nxtok = C.c2.nxtok = 0; /* no CIA goes for too long without being done */ } else V.raster++;
 	if (V.raster) rastercheck(V.t);
 	V.t0 = V.t; V.t++; V.cyc = 2; V.mok = 0;
 }
@@ -530,8 +535,8 @@ int vic_read(int r, u32 t)
 	case 0x16: return V.r[r] | 0xc0; case 0x18: return V.r[r] | 1;
 	case 0x19: if (V.disp && (V.r[0x1a] & 6) && t + 1 - V.t0 >= 57) now(t + 1); return V.irq | 0x70;
 	case 0x1a: return V.r[r] | 0xf0;
-	case 0x1e: if (V.disp && t + 1 - V.t0 >= 61) now(t + 1); v = V.coll_ss; V.coll_ss = 0; C.collw = 200; return v;
-	case 0x1f: if (V.disp && t + 1 - V.t0 >= 61) now(t + 1); v = V.coll_sb; V.coll_sb = 0; C.collw = 200; return v;
+	case 0x1e: if (V.disp && t + 1 - V.t0 >= 61) now(t + 1); v = V.coll_ss; V.coll_ss = 0; collided(1); return v;
+	case 0x1f: if (V.disp && t + 1 - V.t0 >= 61) now(t + 1); v = V.coll_sb; V.coll_sb = 0; collided(1); return v;
 	}
 	return r < 0x20 ? V.r[r] : r < 0x2f ? V.r[r] | 0xf0 : 0xff;
 }
@@ -569,7 +574,7 @@ void vic_write(int r, int v, u32 t)
 { VP;
 	int d, x; r &= 63;
 	if (r == 0x19) { vic_sync(t + 1); V.irq &= ~(v & 15); if (!(V.irq & V.r[0x1a] & 15)) V.irq &= 15; c64_resched(); return; }
-	if (r == 0x1a) { vic_sync(t + 1); V.r[r] = v; if (V.irq & v & 15) { if (!(V.irq & 0x80)) { V.irq |= 0x80; V.irq_t = t + 1; } } else V.irq &= 15; c64_resched(); return; }
+	if (r == 0x1a) { vic_sync(t + 1); V.r[r] = v; if (v & 6) collided(0); if (V.irq & v & 15) { if (!(V.irq & 0x80)) { V.irq |= 0x80; V.irq_t = t + 1; } } else V.irq &= 15; c64_resched(); return; }
 	if (r == 0x12) { if (v == V.r[r]) return; vic_sync(t + 1); V.r[r] = v; rastercheck(t + 1); c64_resched(); return; }
 	if (r >= 0x2f || r == 0x13 || r == 0x14 || r == 0x1e || r == 0x1f || (d = v ^ V.r[r]) == 0) return;
 	if (r == 0x11 && !(d & 0xf8) && !C.testing) vic_sync(t + 1);
@@ -580,6 +585,10 @@ void vic_write(int r, int v, u32 t)
 			if (i == V.nlog) { V.r[0x11] = R[0x11] = v; return; }
 		}
 	}
+	/* The sprites of this line are drawn when the end of the line comes: what is written
+	 * there is for the next one. Y is compared until cycle 58 */
+	if (V.cyc == 2 && t + 1 - V.t0 >= 54 && t + 1 - V.t0 <= LCYC && (r <= 0x10 || (r >= 0x1b && r <= 0x1d) || r >= 0x25) && V.raster && !V.exact && !V.always && !C.testing && !V.hard
+		&& !(r < 16 && r & 1 && t + 1 - V.t0 < 59 && (v == (V.raster & 255) || V.r[r] == (V.raster & 255)))) vic_early();
 	logwrite(r, v, t); if (r < 16 && r & 1) { V.ysel[V.r[r]] &= ~(1 << (r >> 1)); V.ysel[v] |= 1 << (r >> 1); } V.r[r] = v; x = t - V.t0 + 1;
 	if (V.nlog && (r == 0x11 || (r >= 0x16 && r <= 0x18) || r < 0x20 && x >= 54 || r >= 0x25 && x >= 54)) {
 		if (x > 0 && V.cyc == 2 && x < 16 && (x < 12 || r == 0x16 || r == 0x17 || ((V.r[0x11] ^ V.raster) & 7 && (r == 0x18 || (r == 0x11 && x < 14))))) C.vpre = 1; else if (r == 0x17 && x > 15 && x < 55) C.vn17++; else if (x > 15 && x < 64 && V.shadow && V.cyc == 2 && (r == 0x16 || (r == 0x11 && x > 54)

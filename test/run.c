@@ -47,7 +47,7 @@ int main(int c, char **v)
 	if (c > 4 && !strcmp(v[2], "bench")) { int i, n = atoi(v[4]); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); }
 		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; scenes(); bench_frame(); memset(changed, 0, sizeof changed); }
 		printf("%u slow of %u\n", C.v.slow, C.v.frames * 312); return 0; }
-	if (c > 5 && !strcmp(v[2], "demo")) {   /* demo disk seconds out [second disk]...: each second, how long it takes here and why; pictures out_n.pgm */
+	if (c > 5 && !strcmp(v[2], "demo")) {   /* demo disk seconds out [second disk]...: KEYS=second:key,... HOLD=second:joystick, JUMP=what to press now and then. Each second, how long it takes here and why; pictures out_n.pgm */
 		FILE *film = getenv("FILM") ? fopen(getenv("FILM"), "wb") : 0; int s, i, k, n = atoi(v[4]), every = getenv("EVERY") ? atoi(getenv("EVERY")) : 5; u32 slow = 0; C.testing = 0; if (!start(v[3])) return 1;
 		C.v.show = diff; direct(); memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); memset(screen, 0, sizeof screen);
 		for (s = 0; s < n; s++) {
@@ -55,7 +55,7 @@ int main(int c, char **v)
 			for (k = 6; k + 1 < c; k += 2) if (s == atoi(v[k])) { int q; u8 *w = load(v[k + 1], &q); disk_mount(w, q); printf("-- disk %s\n", v[k + 1]); }
 			clock_gettime(CLOCK_MONOTONIC, &t0);
 			C.v.always = getenv("ALWAYS") != 0;
-			for (i = 0; i < 50; i++) { C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8); if (getenv("KEYS")) { const char *q = getenv("KEYS"); int a, b; while (sscanf(q, "%d:%d", &a, &b) == 2) { if (s == a && i < 10) { if (b < 64) C.keys[b >> 3] |= 1 << (b & 7); else C.joy2 = ~(b - 64); } if (!(q = strchr(q, ','))) break; q++; } } if (getenv("SKIPF")) C.v.show = i & 1 ? diff : 0; if (getenv("SYNCL")) { u32 f = C.v.frames; while (C.v.frames == f) { c64_line(); if (D15.awake) drive_sync(C.clk); } } else bench_frame(); aw += D15.awake; send(); if (film && s >= atoi(getenv("FROM"))) fwrite(screen, 1, sizeof screen, film); }
+			for (i = 0; i < 50; i++) { C.joy1 = C.joy2 = 255; memset(C.keys, 0, 8); if (getenv("KEYS")) { const char *q = getenv("KEYS"); int a, b; while (sscanf(q, "%d:%d", &a, &b) == 2) { if (s == a && i < 10) { if (b < 64) C.keys[b >> 3] |= 1 << (b & 7); else C.joy2 = ~(b - 64); } if (!(q = strchr(q, ','))) break; q++; } } if (getenv("HOLD")) { int a, b; if (sscanf(getenv("HOLD"), "%d:%d", &a, &b) == 2 && s >= a) C.joy2 &= ~b; if (getenv("JUMP") && s >= a && i % 40 < 6) C.joy2 &= ~atoi(getenv("JUMP")); } if (getenv("SKIPF")) C.v.show = i & 1 ? diff : 0; if (getenv("SYNCL")) { u32 f = C.v.frames; while (C.v.frames == f) { c64_line(); if (D15.awake) drive_sync(C.clk); } } else bench_frame(); aw += D15.awake; send(); if (film && s >= atoi(getenv("FROM"))) fwrite(screen, 1, sizeof screen, film); }
 			if (getenv("DUMP") && s == atoi(getenv("DUMP"))) {      /* the memory of both and where the processors are */
 				FILE *f = fopen("/tmp/dump.ram", "wb"); fwrite(C.ram, 1, 65536, f); fclose(f); f = fopen("/tmp/dump.d", "wb"); if (D15.cpu.mem) fwrite(D15.cpu.mem, 1, 2048, f); fclose(f);
 				printf("port %02x cia2 pra %02x ddra %02x vic", C.port, C.c2.pra, C.c2.ddra); for (i = 0; i < 47; i++) printf(" %02x", C.v.r[i]); puts("");
