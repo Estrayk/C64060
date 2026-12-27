@@ -2,7 +2,7 @@
 #ifndef UI_H
 #define UI_H
 #define NAME "C64060"
-#define VERSION "1.3"
+#define VERSION "1.4"
 enum { D_AUTO, D_AGA, D_RTG, D_WINDOW, D_OVERLAY };
 extern struct config { int display, port, sound, sid8580, volume, drive, meter, reu, size; char game[400], drawer[256]; } cfg;
 void ui_load(void);             /* PROGDIR:C64060.prefs */

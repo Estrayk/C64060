@@ -516,6 +516,7 @@ u32 vic_nextirq(void)
 	d = l - V.raster; if (d <= 0) d += LINES;
 	if (V.cyc == 1) d--;
 	if (V.cyc == 1 && V.raster == LINES - 1 && l == 0) d = 0;
+	if (V.cyc == 2 && !V.raster && !l && !V.rasterhit) d = 0;       /* line 0 looks a cycle later than the others, and that has not come yet (Microprose Soccer) */
 	return start + d * LCYC + (l == 0);
 }
 
