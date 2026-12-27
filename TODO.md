@@ -33,7 +33,7 @@
       the line gets the same one.
 - [ ] The pause of about half a second when the 1541 wakes up.
 - [ ] Trinity: the real time buffer of the SID, when its core uses it.
-- [ ] Try it on a Vampire.
+- [x] Try it on a Vampire: a friend of Estrayk did, and all works.
 
 ## Demos
 

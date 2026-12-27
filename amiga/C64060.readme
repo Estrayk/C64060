@@ -4,7 +4,7 @@ Uploader:     estrayk33@gmail.com
 Type:         misc/emu
 Version:      0.9
 Architecture: m68k-amigaos >= 3.1.0
-Requires:     68060, AGA or P96, C64 ROMs (not included)
+Requires:     68060 or Vampire, AGA or P96, C64 ROMs (not included)
 
 C64060 0.9
 ==========
@@ -36,9 +36,9 @@ only PiStorm users can enjoy them, and just barely! Until today, the
 owners of a 68060 or a Vampire had no modern C64 emulator running at
 50 frames per second.
 
-That is where C64060 comes in: a Commodore 64 for the 68060. It should
-suit the Vampire too, but it has not been tested on one yet: if you have
-one, tell me how it goes. (If you have a PiStorm, stay with VICE!)
+That is where C64060 comes in: a Commodore 64 for the 68060. It has been
+tested on a Vampire too, and it runs perfectly. (If you have a PiStorm,
+stay with VICE!)
 
 
 Features
@@ -86,7 +86,7 @@ the amazing C64 demoscene: it is meant for playing games.
 Requirements
 ------------
 
-- 68060 processor 100 MHz.
+- 68060 processor 100 MHz, or a Vampire.
 - AmigaOS 3.1 or better.
 - AGA, or a graphics card with P96.
 - trinity.library, only for the SID of the Trinity.
