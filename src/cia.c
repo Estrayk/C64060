@@ -191,6 +191,7 @@ int cia_read(struct cia *c, int r, u32 t)
 
 void cia_write(struct cia *c, int r, int v, u32 t)
 {
+	r &= 15;
 	switch (r & 15) { case 0: c->pra = v; return; case 1: c->prb = v; return; case 2: c->ddra = v; return; case 3: c->ddrb = v; return; }      /* the ports have nothing to do with the timers */
 	cia_sync(c, t);
 	switch (r & 15) {
