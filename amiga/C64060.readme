@@ -129,7 +129,9 @@ Drawer        Where the games are. Type it, or press "..." to choose it.
 List          Double-click a game to play it.
 Screen        Automatic: RTG if there is a P96 mode for it, or else AGA.
               AGA: full screen on the AGA chipset.
-              RTG (P96): full screen on the graphics card.
+              RTG (P96): full screen on the graphics card, in 320 x 240.
+              If the card has no such mode, in 640 x 480 or more, with the
+              picture twice as big or more, in the middle.
               Window: on the Workbench, with sharp pixels.
               Window (card scaled): scaled by the graphics card. Drag the
               corner to make it bigger or smaller; it keeps its shape. If
@@ -276,7 +278,8 @@ FILE          The game. Without it the window opens.
 AGA, RTG      Full screen on AGA or on the graphics card.
 WINDOW        In a window on the Workbench.
 OVERLAY       The same, scaled by the graphics card.
-SCALE         The size of the window, from 1 to 4.
+SCALE         The size of the window, from 1 to 4. With RTG, 2 or more asks
+              for 640 x 480 even if the card has 320 x 240.
 JOY1          The joystick in port 1 of the C64.
 TRUEDRIVE     The complete 1541 from the beginning.
 NOSOUND       No sound.

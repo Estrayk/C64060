@@ -54,6 +54,47 @@ static u32 chip[256][10][4];   /* AGA: what there is on the screen, to write onl
 static u16 pairs[256]; static ULONG drawn, lines_;
 static const UBYTE pal[16][3] = { {0,0,0},{255,255,255},{136,57,50},{103,182,189},{139,63,150},{85,160,73},{64,49,141},{191,206,114},{139,84,41},{87,66,0},{184,105,98},{80,80,80},{120,120,120},{148,224,137},{120,105,196},{159,159,159} };
 
+/* ---- graphics card, full screen -------------------------------------------------
+ * 320 x 240 if there is such a mode. Many modern cards have none: then the first
+ * mode where the picture fits twice as big (or more), in the middle of the screen */
+static int zoom, offset_x, offset_y; static u32 wide[256];
+static struct Screen *card_screen(void)
+{
+	static const UWORD size[][2] = { {320,240}, {640,480}, {800,600}, {1024,768}, {1280,1024}, {1920,1080} };
+	ULONG id, best = INVALID_ID; int i, w = 320, h = 240, mw, mh, z, big = arg[A_SCALE] && *(LONG *)arg[A_SCALE] > 1; struct Screen *s;
+	zoom = 1;
+	for (i = big; i < (int)(sizeof size / sizeof size[0]); i++) {
+		id = p96BestModeIDTags(P96BIDTAG_NominalWidth, size[i][0], P96BIDTAG_NominalHeight, size[i][1], P96BIDTAG_Depth, 8, P96BIDTAG_FormatsAllowed, RGBFF_CLUT, TAG_DONE);
+		if (id == INVALID_ID) continue;
+		mw = p96GetModeIDAttr(id, P96IDA_WIDTH); mh = p96GetModeIDAttr(id, P96IDA_HEIGHT);
+		if (!i && (mw < 320 || mh < 240)) mw = 320, mh = 240;     /* it doesn't say: as asked */
+		if (mw < 320 || mh < 240) continue;
+		z = mw / 320 < mh / 240 ? mw / 320 : mh / 240; if (z > 4) z = 4;
+		if (best == INVALID_ID) best = id, w = mw, h = mh;        /* if there is nothing better */
+		if (z > 1 || (!i && mw <= 400 && mh <= 300)) { best = id; w = mw; h = mh; zoom = z; break; }
+	}
+	if (best == INVALID_ID) return 0;
+	s = OpenScreenTags(NULL, SA_DisplayID, best, SA_Width, w, SA_Height, h, SA_Depth, 8, SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Type, CUSTOMSCREEN, SA_Title, (ULONG)NAME, TAG_DONE);
+	if (s && !p96GetBitMapAttr(s->RastPort.BitMap, P96BMA_ISP96)) { CloseScreen(s); s = 0; }
+	offset_x = (w - 320 * zoom) / 2 & ~3; offset_y = (h - 240 * zoom) / 2;
+	for (i = 0; i < 256; i++) wide[i] = (i >> 4) * 0x01010000u | (i & 15) * 0x0101u;
+	return s;
+}
+/* the blocks of 32 pixels that changed, `zoom' times as big. The memory of the card
+ * is only written */
+static void zoom_line(const UBYTE *src, UBYTE *dst, int pitch, u32 d)
+{
+	int x, n, k; ULONG line[32];
+	for (x = 0; x < 10; x++, src += 16, dst += 32 * zoom) if (d >> (9 - x) & 1) {
+		if (zoom == 2) { ULONG *a = (ULONG *)dst, *b = (ULONG *)(dst + pitch); for (n = 0; n < 16; n++) { u32 v = wide[src[n]]; *a++ = v; *b++ = v; } }
+		else {
+			UBYTE *o = (UBYTE *)line;
+			for (n = 0; n < 16; n++) { for (k = 0; k < zoom; k++) *o++ = src[n] >> 4; for (k = 0; k < zoom; k++) *o++ = src[n] & 15; }
+			for (k = 0; k < zoom; k++) { ULONG *a = (ULONG *)(dst + k * pitch); for (n = 0; n < 8 * zoom; n++) *a++ = line[n]; }
+		}
+	}
+}
+
 /* everything again, after something else was on the screen */
 static void redraw(void)
 {
@@ -73,12 +114,7 @@ static int open_display(int want)
 		if (!(win = ww_open(cfg.size + 1, want == D_OVERLAY, pal, IDCMP_RAWKEY | IDCMP_INACTIVEWINDOW | IDCMP_ACTIVEWINDOW | IDCMP_CLOSEWINDOW, title[0]))) return 0;
 		windowed = rtg = 1; memset(shadow, 0, sizeof shadow); redraw(); return 1;
 	}
-	if (want != 1 && (P96Base = OpenLibrary((STRPTR)"Picasso96API.library", 2))) {
-		ULONG id = p96BestModeIDTags(P96BIDTAG_NominalWidth, 320, P96BIDTAG_NominalHeight, 240, P96BIDTAG_Depth, 8, P96BIDTAG_FormatsAllowed, RGBFF_CLUT, TAG_DONE);
-		if (id != INVALID_ID && (scr = OpenScreenTags(NULL, SA_DisplayID, id, SA_Width, 320, SA_Height, 240, SA_Depth, 8, SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Type, CUSTOMSCREEN, SA_Title, (ULONG)NAME, TAG_DONE))) {
-			if (p96GetBitMapAttr(scr->RastPort.BitMap, P96BMA_ISP96)) rtg = 1; else { CloseScreen(scr); scr = 0; }
-		}
-	}
+	if (want != 1 && (P96Base = OpenLibrary((STRPTR)"Picasso96API.library", 2))) rtg = (scr = card_screen()) != 0;
 	if (!rtg) {
 		ULONG id = PAL_MONITOR_ID | LORES_KEY; struct Rectangle clip = { 0, 0, 319, 255 };
 		if (want == 2) return 0;
@@ -131,7 +167,10 @@ static void show_frame(void)
 	if (rtg && !(lock = p96LockBitMap(scr->RastPort.BitMap, (UBYTE *)&ri, sizeof ri))) return;
 	for (; y < height; y++) if (dirty[y]) {
 		u32 d = dirty[y]; dirty[y] = 0; lines_++;
-		if (rtg) v_chunkym((u8 *)shadow[y], (u8 *)ri.Memory + y * ri.BytesPerRow, pairs, d);
+		if (rtg) {
+			UBYTE *o = (UBYTE *)ri.Memory + (y * zoom + offset_y) * ri.BytesPerRow + offset_x;
+			if (zoom == 1) v_chunkym((u8 *)shadow[y], o, pairs, d); else zoom_line((UBYTE *)shadow[y], o, ri.BytesPerRow, d);
+		}
 		else { int o = y * rowbytes; v_c2pm(shadow[y], (u32 *)(planes[0] + o), (u32 *)(planes[1] + o), (u32 *)(planes[2] + o), (u32 *)(planes[3] + o), d, chip[y][0]); }
 	}
 	if (lock) p96UnlockBitMap(scr->RastPort.BitMap, lock);
@@ -444,7 +483,7 @@ static int run(const char *path, int want, ULONG limit)
 #endif
 	STRESSLOG("stop\n"); t = tick() - t0; snd_stop(); snd_close(); STRESSLOG("close\n");
 	i = windowed; close_display(); windowed = 0; flash_save(path); disk_out(); reu_free(); STRESSLOG("done, %ld frames\n", n);
-	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late (%d), %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, forgot, (ULONG)C.v.slow, i ? ww_info() : rtg ? "RTG" : "AGA");
+	if (limit) printf("%-28.28s %5lu ms (C64 %5lu) busy %3lu%% (screen %2lu%%) 2nd half %3lu%% worst %3lu%% at %4lu, %3lu over, %4lu drawn, %6lu lines, %3lu late (%d), %5lu slow, %s\n", FilePart((STRPTR)path), t / (efreq / 1000), n * 1995 / 100, busy / (n * step / 100), sent / (n * step / 100), half / ((n - limit / 2) * step / 100), worst / (step / 100), wx, over, drawn, lines_, late, forgot, (ULONG)C.v.slow, i ? ww_info() : !rtg ? "AGA" : zoom == 1 ? "RTG" : zoom == 2 ? "RTG 2x" : zoom == 3 ? "RTG 3x" : "RTG 4x");
 	if (limit) for (i = 0; i < 16; i++) if (sn[i]) { static const char *nm[] = { "text", "smooth scroll", "bitmap", "8 sprites", "48 sprites", "colour bars", "processor", "timers", "FLI", "everything", "", "", "", "", "", "" }; printf("  %-14s %3lu.%lu%%  screen %2lu.%lu%%\n", nm[i], sb[i] / (sn[i] * step / 100), sb[i] / (sn[i] * step / 1000) % 10, ss[i] / (sn[i] * step / 100), ss[i] / (sn[i] * step / 1000) % 10); }
 	if (limit && (cfg.sound == SND_PAULA || cfg.sound == SND_AHI)) { printf("  SID by software: %lu.%02lu%%, %lu blocks, %lu gaps, %lu drops\n", soft_time / (n * step / 100), soft_time / (n * step / 10000) % 100, soft_blocks, soft_gaps, soft_drops); printf("  queue:"); for (i = 0; i < 12; i++) printf(" %lu", soft_queue[i]); printf("\n"); }
 	else if (limit) printf("  sound: %u writes, %u interrupts, %u late, %u frames of voices, %u gaps\n", snd_events, snd_ints, snd_late, snd_digi, snd_gaps);

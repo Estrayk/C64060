@@ -11,6 +11,9 @@
       have been tried.
 - [ ] AmigaSID, USBSID-Pico and SIDBlaster-USB: nobody has heard them yet. See
       `test/cards.sh`, and the reports made with `SIDLOG`.
+- [ ] Full screen in 640 x 480 with the picture scaled, for cards without 320 x 240: on
+      the A1200 (`RTG SCALE 2`) and on an AmigaOne X5000 with AmigaOS 4, where the
+      picture was in a corner.
 
 ## Later
 
