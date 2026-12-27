@@ -106,7 +106,8 @@ BRTK	equ	150		; b  ended with a taken branch in the same page: it looks for
 IDCNT	equ	152		; b  internal, with IDLE_SKIP
 IDIO	equ	153		; b  internal: that loop looks at $DD00 (MEM_MODE 3)
 NOEV	equ	154		; b  MEM_MODE 4: this run does not end with the next byte of the
-				;    disk: if V is cleared, it has to end now
+				;    disk: if V is cleared, it has to end now. After it, 2: a
+				;    branch found V clear; 3: CLV
 CUT	equ	156		; l  and these are the cycles that were not done
 INTF	equ	151		; b  ended with BRK or an interrupt: does not look for them
 
@@ -1790,6 +1791,7 @@ op_50:	tst.b	FV(a6)			; BVC
 	move.l	d0,d6
 	bra.w	TAKEN
 bvcut:	move.l	d6,CUT(a6)
+	move.b	#2,NOEV(a6)
 	moveq	#0,d6
 	bra.w	EVENT			; at this opcode again
 bv1:
@@ -2045,7 +2047,8 @@ op_b8:	clr.b	FV(a6)			; CLV
 	endif
 	NEXT	2
 	ifeq	MEM_MODE-4
-clvcut:	subq.l	#2,d6
+clvcut:	move.b	#3,NOEV(a6)
+	subq.l	#2,d6
 	ble.b	cc1
 	move.l	d6,CUT(a6)
 	moveq	#0,d6

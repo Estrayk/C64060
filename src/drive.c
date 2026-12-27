@@ -207,8 +207,10 @@ static void go(u32 t)
 		}
 		if (D.cpu.halt) { D.t = seen = e; continue; }
 		D.cpu.noev = noev && D.motor && D.so; D.end = e; D.cpu.cycles = e - D.t; cpud_run(&D.cpu);
-		if (D.cpu.cut) { D.end -= D.cpu.cut; D.cpu.cut = 0; if ((D.mem[D.cpu.pc] & 0xdf) == 0x50) exact = 200000; }
+		if (D.cpu.cut) { D.end -= D.cpu.cut; D.cpu.cut = 0; }
 		D.t = D.end - D.cpu.cycles;
+		if (D.cpu.noev == 2) exact = 200000;
+		else if (D.cpu.noev == 3) { while ((s32)(D.t - 2 - D.next) >= 0) byte(); D.cpu.fv = 0; }        /* the bytes that came before CLV: it has cleared them */
 		seen = D.end; if ((s32)(D.t - seen) > 0) seen = D.t;
 		if (D.changed) return;
 	}
