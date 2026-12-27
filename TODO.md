@@ -4,6 +4,7 @@
 
 - [x] Two joysticks, and the left Amiga key puts the next disk by its name (`test/disks.sh`
       tries the names): they work on the real Amiga.
+- [ ] A wide monitor with a card without 320 x 240 (AmigaOne X5000, Workbench in 1920 x 1080).
 - [ ] Two joysticks with a second one in the port of the mouse, not the keypad.
 - [x] Another disk with the left Amiga key, on the real Amiga.
 - [ ] Listen to the SID by software, through Paula and AHI (also the voice of

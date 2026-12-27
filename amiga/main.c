@@ -56,23 +56,54 @@ static u16 pairs[256]; static ULONG drawn, lines_;
 static const UBYTE pal[16][3] = { {0,0,0},{255,255,255},{136,57,50},{103,182,189},{139,63,150},{85,160,73},{64,49,141},{191,206,114},{139,84,41},{87,66,0},{184,105,98},{80,80,80},{120,120,120},{148,224,137},{120,105,196},{159,159,159} };
 
 /* ---- graphics card, full screen -------------------------------------------------
- * 320 x 240 if there is such a mode. Many modern cards have none: then the first
- * mode where the picture fits twice as big (or more), in the middle of the screen */
+ * 320 x 240 if there is such a mode. Many modern cards have none: then a bigger one,
+ * with the picture 2, 3 or 4 times as big in the middle. On a wide monitor, a wide mode */
+/* the size of the Workbench if it is a wide one (16:9, 16:10): then so is the monitor,
+ * and it would stretch a mode of 4:3 */
+static int wide_monitor(int *w, int *h)
+{
+	struct Screen *s = LockPubScreen((STRPTR)"Workbench"); ULONG id;
+	if (!s) return 0;
+	*w = s->Width; *h = s->Height;          /* it can be bigger than what is seen */
+	if (p96GetBitMapAttr(s->RastPort.BitMap, P96BMA_ISP96) && (id = GetVPModeID(&s->ViewPort)) != INVALID_ID) {
+		int x = p96GetModeIDAttr(id, P96IDA_WIDTH), y = p96GetModeIDAttr(id, P96IDA_HEIGHT);
+		if (x >= 320 && y >= 200) *w = x, *h = y;
+	}
+	UnlockPubScreen(NULL, s);
+	return *w * 10 >= *h * 15;
+}
+/* the sizes to try, in order; *wides: how many of them, from `first', have to be wide.
+ * Of the Workbench no more than 1200 lines: the picture has a limit */
+static int card_sizes(UWORD size[][2], int small, int *first, int *wides)
+{
+	static const UWORD normal[][2] = { {640,480}, {800,600}, {1024,768}, {1280,1024}, {1920,1080} }; int n = 0, i, w, h;
+	if (small) size[n][0] = 320, size[n++][1] = 240;
+	*first = n;
+	if (wide_monitor(&w, &h)) {
+		if (h <= 1200) size[n][0] = w, size[n++][1] = h;
+		size[n][0] = 1280; size[n++][1] = 720; size[n][0] = 1920; size[n++][1] = 1080;
+	}
+	*wides = n - *first;
+	for (i = 0; i < 5; i++) size[n][0] = normal[i][0], size[n++][1] = normal[i][1];
+	return n;
+}
 static int zoom, offset_x, offset_y; static u32 wide[256];
 static struct Screen *card_screen(void)
 {
-	static const UWORD size[][2] = { {320,240}, {640,480}, {800,600}, {1024,768}, {1280,1024}, {1920,1080} };
-	ULONG id, best = INVALID_ID; int i, w = 320, h = 240, mw, mh, z, big = arg[A_SCALE] && *(LONG *)arg[A_SCALE] > 1; struct Screen *s;
-	zoom = 1;
-	for (i = big; i < (int)(sizeof size / sizeof size[0]); i++) {
+	static UWORD size[10][2]; int count, first, wides, small = !(arg[A_SCALE] && *(LONG *)arg[A_SCALE] > 1);
+	ULONG id, best = INVALID_ID; int i, w = 320, h = 240, mw, mh, z; struct Screen *s;
+	zoom = 1; count = card_sizes(size, small, &first, &wides);
+	for (i = 0; i < count; i++) {
 		id = p96BestModeIDTags(P96BIDTAG_NominalWidth, size[i][0], P96BIDTAG_NominalHeight, size[i][1], P96BIDTAG_Depth, 8, P96BIDTAG_FormatsAllowed, RGBFF_CLUT, TAG_DONE);
 		if (id == INVALID_ID) continue;
 		mw = p96GetModeIDAttr(id, P96IDA_WIDTH); mh = p96GetModeIDAttr(id, P96IDA_HEIGHT);
-		if (!i && (mw < 320 || mh < 240)) mw = 320, mh = 240;     /* it doesn't say: as asked */
+		if (i < first && (mw < 320 || mh < 240)) mw = 320, mh = 240;      /* it doesn't say: as asked */
 		if (mw < 320 || mh < 240) continue;
+		if (i >= first && i < first + wides && mw * 10 < mh * 15) continue;
 		z = mw / 320 < mh / 240 ? mw / 320 : mh / 240; if (z > 4) z = 4;
+		if (i < first) { if (mw <= 400 && mh <= 300) { best = id; w = mw; h = mh; break; } continue; }
 		if (best == INVALID_ID) best = id, w = mw, h = mh;        /* if there is nothing better */
-		if (z > 1 || (!i && mw <= 400 && mh <= 300)) { best = id; w = mw; h = mh; zoom = z; break; }
+		if (z > 1) { best = id; w = mw; h = mh; zoom = z; break; }
 	}
 	if (best == INVALID_ID) return 0;
 	s = OpenScreenTags(NULL, SA_DisplayID, best, SA_Width, w, SA_Height, h, SA_Depth, 8, SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Type, CUSTOMSCREEN, SA_Title, (ULONG)NAME, TAG_DONE);
