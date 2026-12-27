@@ -8,6 +8,7 @@ extern struct config { int display, port, sound, sid8580, volume, drive, meter, 
 #define PALETTES 3
 extern const char *palette_name[];
 void ui_load(void);             /* PROGDIR:C64060.prefs */
-int  ui_choose(void);           /* 1: play cfg.game, 0: leave */
+int  ui_choose(void);           /* 1: play cfg.game, 2: play ui_file, 0: leave */
+extern char ui_file[];
 void ui_close(void);
 #endif

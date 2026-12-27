@@ -595,7 +595,7 @@ int main(int argc, char **argv)
 		if (w->sm_NumArgs > 1 && NameFromLock(w->sm_ArgList[1].wa_Lock, (STRPTR)path, sizeof path)) direct = AddPart((STRPTR)path, (STRPTR)w->sm_ArgList[1].wa_Name, sizeof path);
 	}
 	if (direct) rc = run(path, cfg.display, arg[A_FRAMES] ? *(LONG *)arg[A_FRAMES] : 0);
-	else while (ui_choose()) run(cfg.game, cfg.display, 0);
+	else { int k; while ((k = ui_choose())) run(k == 2 ? ui_file : cfg.game, cfg.display, 0); }
 	reu_free(); ui_close(); ask(0, 0);
 	if (card_log) { BPTR f = Open((STRPTR)arg[A_LOG], MODE_NEWFILE); if (f) { Write(f, card_log, card_logn); Close(f); } FreeVec(card_log); }
 	if (AslBase) CloseLibrary(AslBase);

@@ -62,6 +62,21 @@ static int ask_drawer(struct Window *w)
 	}
 	return ok;
 }
+/* a game from anywhere, without its drawer in the list. It begins where the last one was */
+char ui_file[512];
+static int ask_file(struct Window *w)
+{
+	static char where[256]; struct FileRequester *r; int ok = 0;
+	if (!AslBase && !(AslBase = OpenLibrary((STRPTR)"asl.library", 37))) return 0;
+	if ((r = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)"Load and run", ASLFR_PositiveText, (ULONG)"Run", ASLFR_InitialDrawer, (ULONG)(where[0] ? where : cfg.drawer),
+			ASLFR_DoPatterns, TRUE, ASLFR_InitialPattern, (ULONG)"#?.(prg|d64|d81|crt)", ASLFR_RejectIcons, TRUE, ASLFR_Window, (ULONG)w, ASLFR_SleepWindow, TRUE, TAG_DONE))) {
+		if (AslRequest(r, NULL) && r->fr_File[0] && strlen((char *)r->fr_Drawer) < sizeof where) {
+			strcpy(where, (char *)r->fr_Drawer); strcpy(ui_file, where); ok = AddPart((STRPTR)ui_file, r->fr_File, sizeof ui_file) != 0;
+		}
+		FreeAslRequest(r);
+	}
+	return ok;
+}
 /* the first time: Games, next to the program, or its own drawer */
 static void default_drawer(void)
 {
@@ -71,7 +86,7 @@ static void default_drawer(void)
 	UnLock(l);
 }
 
-enum { G_DRAWER = 1, G_ASK, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND, G_SID, G_VOLUME, G_DRIVE, G_METER, G_REU, G_PALETTE, G_SIZE, G_PLAY, G_SAVE, G_QUIT };
+enum { G_DRAWER = 1, G_ASK, G_LOAD, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND, G_SID, G_VOLUME, G_DRIVE, G_METER, G_REU, G_PALETTE, G_SIZE, G_PLAY, G_SAVE, G_QUIT };
 
 /* the other cards have the SID that somebody put in them */
 #define NOSID(s) (!(s) || (s) >= SND_ASID)
@@ -104,8 +119,8 @@ int ui_choose(void)
 #define ADD(kind, id, label, xx, wd, ...) (ng.ng_GadgetID = id, ng.ng_GadgetText = (STRPTR)(label), ng.ng_LeftEdge = (xx), ng.ng_TopEdge = y, ng.ng_Width = (wd), g = CreateGadget(kind, g, &ng, __VA_ARGS__, TAG_DONE))
 #define CYCLE(id, label, names, v, off) (ADD(CYCLE_KIND, id, label, x, bw, GTCY_Labels, (ULONG)names, GTCY_Active, v, GA_Disabled, off), y += rh + gap)
 	y = s->WBorTop + th + 1 + (small ? 4 : 6); x = s->WBorLeft + 8;
-	str = ADD(STRING_KIND, G_DRAWER, "Drawer", x + 7 * fw + 4, ww - 16 - 7 * fw - 4 - 5 * fw, GTST_String, (ULONG)cfg.drawer, GTST_MaxChars, 250);
-	ng.ng_Flags = PLACETEXT_IN; ADD(BUTTON_KIND, G_ASK, "...", x + ww - 16 - 4 * fw, 4 * fw, GT_Underscore, '_'); ng.ng_Flags = PLACETEXT_LEFT;
+	str = ADD(STRING_KIND, G_DRAWER, "Drawer", x + 7 * fw + 4, ww - 16 - 7 * fw - 4 - 18 * fw, GTST_String, (ULONG)cfg.drawer, GTST_MaxChars, 250);
+	ng.ng_Flags = PLACETEXT_IN; ADD(BUTTON_KIND, G_ASK, "...", x + ww - 16 - 17 * fw, 4 * fw, GT_Underscore, '_'); ADD(BUTTON_KIND, G_LOAD, "_Load + Run", x + ww - 16 - 12 * fw, 12 * fw, GT_Underscore, '_'); ng.ng_Flags = PLACETEXT_LEFT;
 	y += rh + 3 + gap; top = y;
 	x += left + 8 + lw;
 	CYCLE(G_DISPLAY, "Screen", disp, cfg.display, 0);
@@ -151,7 +166,7 @@ int ui_choose(void)
 			if (cl == IDCMP_CLOSEWINDOW) id = G_QUIT;
 			if (cl == IDCMP_REFRESHWINDOW) { GT_BeginRefresh(w); GT_EndRefresh(w, TRUE); }
 			if (cl == IDCMP_VANILLAKEY) {
-				if (c == 'p' || c == 'P' || c == 13) id = G_PLAY; else if (c == 's' || c == 'S') id = G_SAVE; else if (c == 'q' || c == 'Q' || c == 27) id = G_QUIT;
+				if (c == 'p' || c == 'P' || c == 13) id = G_PLAY; else if (c == 's' || c == 'S') id = G_SAVE; else if (c == 'l' || c == 'L') id = G_LOAD; else if (c == 'q' || c == 'Q' || c == 27) id = G_QUIT;
 			}
 			if (cl == IDCMP_RAWKEY && (c == 0x4c || c == 0x4d) && ngames) {         /* up, down; with shift a page, with ctrl to the end */
 				int d = q & IEQUALIFIER_CONTROL ? ngames : q & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT) ? page : 1;
@@ -166,6 +181,7 @@ int ui_choose(void)
 				sel = c; secs = ms; mics = mm; break;
 			case G_DRAWER: strncpy(cfg.drawer, (char *)((struct StringInfo *)str->SpecialInfo)->Buffer, sizeof cfg.drawer - 1); scan = 1; break;
 			case G_ASK: scan = ask_drawer(w); break;
+			case G_LOAD: if (ask_file(w)) res = 2; break;
 			case G_DISPLAY: cfg.display = c; GT_SetGadgetAttrs(gsize, w, NULL, GA_Disabled, c < D_WINDOW, TAG_DONE); break;
 			case G_SIZE: cfg.size = c; break;
 			case G_PORT: cfg.port = c > 1 ? 3 : 2 - c; break;
@@ -200,7 +216,7 @@ out:
 	if (list) FreeGadgets(list);
 	if (vi) FreeVisualInfo(vi);
 	UnlockPubScreen(NULL, s);
-	return res > 0;
+	return res > 0 ? res : 0;
 }
 void ui_close(void)
 {

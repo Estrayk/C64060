@@ -128,6 +128,8 @@ how to play them.
 
 Drawer        Where the games are. Type it, or press "..." to choose it.
               The drawers inside are searched too.
+Load + Run    Plays any program, disk or cartridge, from wherever it is. It
+              doesn't need to be in the list, and the drawer stays the same.
 List          Double-click a game to play it.
 Screen        Automatic: RTG if there is a P96 mode for it, or else AGA.
               AGA: full screen on the AGA chipset.
@@ -168,6 +170,7 @@ Cursor up/down      previous or next game
 Shift + up/down     one page
 Ctrl + up/down      first or last game
 Return or P         Play
+L                   Load + Run
 S                   Save
 Esc or Q            Quit
 
@@ -354,6 +357,7 @@ History
 -------
 
 1.4
+- Load + Run: a game from anywhere, without choosing its drawer first.
 - Three palettes to choose from: Default, Colodore and C64HQ.
 - Microprose Soccer: the match flickered and stayed black. An interrupt at
   the top of the picture came a line late now and then.
