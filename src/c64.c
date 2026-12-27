@@ -179,8 +179,7 @@ u32 c64_lines(void)
 		if (C.cpu.intf && d >= 4) { u8 *v = C.ram + 0xfffa + C.cpu.rdmap[7]; C.cpu.pc = v[0] | v[1] << 8; C.nmi = 0; }        /* it takes over the vector */
 		else if (C.cpu.intf && d >= 2) n = 1;
 		else if (d >= w) { C.cpu.nmi = 1; C.nmi = 0; } else if (w - d < n) n = w - d; }
-	/* and nobody sees it until two cycles later: it can go on until then */
-	a = C.c1.nxt + 2 - C.clk; if ((s32)a < n) n = a; a = C.c2.nxt + 2 - C.clk; if ((s32)a < n) n = a;
+	a = C.c1.nxt - C.clk; if ((s32)a < n) n = a; a = C.c2.nxt - C.clk; if ((s32)a < n) n = a;
 	a = vic_nextirq() + 1 - C.clk; if ((s32)a < n) n = a;
 	return C.clk + (n < 1 ? 1 : n);
 }

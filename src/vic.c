@@ -403,7 +403,7 @@ int vic_fastline(void)
 	right = !V.mborder; left &= vis; right &= vis;
 	if (!vis && V.done == V.nlog && !V.disp) {      /* nothing but border: maybe it is there already */
 		int col = V.r[0x20] & 15;
-		if (V.show && V.solid[V.raster] != col) { V.solid[V.raster] = col; for (i = 0; i < 48; i++) lbuf[i] = rep[col]; out(); }
+		if (V.show && V.solid[V.raster] != col) { V.solid[V.raster] = col; V.linesig[V.raster] = 0; for (i = 0; i < 48; i++) lbuf[i] = rep[col]; out(); }
 		drawn = 1;
 	} else if (V.show || (V.disp && C.collw)) {        /* the sprites of a frame that is not shown, only if somebody asks for the collisions */
 		if (V.show) { V.solid[V.raster] = 255; V.linesig[V.raster] = 0; }

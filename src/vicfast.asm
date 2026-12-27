@@ -365,13 +365,15 @@ rowsum:
 	lea	VCBUF(a5),a0		; the 40 characters and their colours
 	moveq	#9,d1
 	move.l	d5,d0
-rs1:	rol.l	#5,d0
+	move.l	d5,d3			; the two halves are mixed all the time: $ffffffff is the
+rs1:	rol.l	#5,d0			; same when it turns, and two rows could give the same
 	add.l	(a0)+,d0
-	rol.l	#7,d0
-	add.l	(a0)+,d0
+	rol.l	#7,d3
+	add.l	(a0)+,d3
+	eor.l	d0,d3
 	subq.l	#1,d1
 	bpl.b	rs1
-	move.l	d0,d3
+	add.l	d3,d0
 	btst	#5,VLR+$11(a5)
 	bne.b	rs5
 	lea	VCBUF(a5),a0
@@ -389,6 +391,7 @@ rs2:	move.b	(a0)+,d2
 	add.l	(a1,d4.l*8),d0
 	rol.l	#7,d3
 	add.l	4(a1,d4.l*8),d3
+	eor.l	d0,d3
 	subq.l	#1,d1
 	bpl.b	rs2
 	bra.b	rs9
@@ -403,6 +406,7 @@ rs6:	rol.l	#3,d0
 	add.l	(a1)+,d0
 	rol.l	#7,d3
 	add.l	(a1)+,d3
+	eor.l	d0,d3
 	subq.l	#1,d1
 	bpl.b	rs6
 rs9:	rol.l	#3,d3
@@ -945,6 +949,7 @@ bd0:	tst.l	VSHOW(a5)
 	cmp.b	(a0),d0
 	beq.b	post			; it is there already
 	move.b	d0,(a0)
+	clr.l	(VLINESIG,a5,d7.l*4)	; and what was there is not
 	move.l	VLBUF(a5),a2
 	move.l	VBORD(a5),d2
 	moveq	#23,d0
