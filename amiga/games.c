@@ -84,3 +84,46 @@ int games_find(const char *p)
 }
 
 struct game *games_at(int n) { return n >= 0 && n < ngames ? all[n] : 0; }
+
+/* ---- the disks of a game ------------------------------------------------------- */
+/* The name without what counts the disks: a digit alone (or 01, 02...) or a letter
+ * from a to h alone. A number at the beginning is the place in some list, not a disk.
+ * Two disks of a game have the same shape */
+static int digit(int c) { return c >= '0' && c <= '9'; }
+static int letter(int c) { c = low(c); return (c >= 'a' && c <= 'z') || c >= 0xc0; }
+static void shape(const char *s, char *o)
+{
+	int i, n;
+	for (i = 0; s[i]; i += n) {
+		n = 1; o[i] = low(s[i]);
+		if (digit(s[i])) {
+			while (digit(s[i + n])) n++;
+			memcpy(o + i, s + i, n);
+			if ((n == 1 || (n == 2 && s[i] == '0')) && (i || s[n] == '.')) memset(o + i, '#', n);
+		} else if (i && low(s[i]) >= 'a' && low(s[i]) <= 'h' && !letter(s[i - 1]) && !letter(s[i + 1]) && !digit(s[i + 1])) o[i] = '@';
+	}
+	o[i] = 0;
+}
+int games_next(const char *p, char *next, int size, int *n)
+{
+	char mine[110], its[110], first[110], after[110]; const char *name = (char *)FilePart((STRPTR)p); int d = (char *)PathPart((STRPTR)p) - p, of = 0;
+	struct FileInfoBlock *f; BPTR l;
+	*n = 1;
+	if (d >= size || strlen(name) >= sizeof mine) return 0;
+	memcpy(next, p, d); next[d] = 0; shape(name, mine); first[0] = after[0] = 0;
+	f = AllocDosObject(DOS_FIB, NULL); l = Lock((STRPTR)next, ACCESS_READ);
+	if (f && l && Examine(l, f)) while (ExNext(l, f)) {
+		const char *q = (char *)f->fib_FileName; int c;
+		if (f->fib_DirEntryType >= 0 || strlen(q) >= sizeof its) continue;
+		shape(q, its); if (strcmp(its, mine)) continue;
+		of++; c = compare(q, name);
+		if (c < 0) ++*n;
+		if (!first[0] || compare(q, first) < 0) strcpy(first, q);
+		if (c > 0 && (!after[0] || compare(q, after) < 0)) strcpy(after, q);
+	}
+	if (l) UnLock(l);
+	if (f) FreeDosObject(DOS_FIB, f);
+	if (of < 2) return 0;
+	if (after[0]) ++*n; else *n = 1;
+	return AddPart((STRPTR)next, (STRPTR)(after[0] ? after : first), size) ? of : 0;
+}

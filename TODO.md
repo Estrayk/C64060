@@ -2,6 +2,9 @@
 
 ## Still to be confirmed
 
+- [ ] Two joysticks, on the real Amiga: with a mouse in port 1 (the keypad is the second
+      player) and with a joystick there.
+- [ ] The left Amiga key puts the next disk, by its name (`test/disks.sh` tries the names).
 - [x] Another disk with the left Amiga key, on the real Amiga.
 - [ ] Listen to the SID by software, through Paula and AHI (also the voice of
       Impossible Mission).

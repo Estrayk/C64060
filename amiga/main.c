@@ -33,14 +33,15 @@
 #include "soft.h"
 
 #include "ui.h"
+#include "games.h"
 static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (27.12.2026)"; unsigned long __stack = 65536;
 void v_c2pm(const u32 *, u32 *, u32 *, u32 *, u32 *, u32, u32 *);
 int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_REU, A_WINDOW, A_OVERLAY, A_SCALE, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K,REU/S,WINDOW/S,OVERLAY/S,SCALE/K/N"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_REU, A_WINDOW, A_OVERLAY, A_SCALE, A_TWO, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K,REU/S,WINDOW/S,OVERLAY/S,SCALE/K/N,TWOJOYS/S"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
 static struct MsgPort *tport;
@@ -226,7 +227,8 @@ static void show_message(void)
 }
 
 /* ---- keyboard and joystick ----------------------------------------------------- */
-static int newdisk, quit, paused, fast, port; static UBYTE down[128], held[128];
+static int newdisk, quit, paused, fast, port, two;       /* newdisk: 1 the user chooses it, 2 the next one */
+ static UBYTE down[128], held[128];
 /* Amiga key, C64 key: column * 8 + row; 64 + n: with shift */
 static const UBYTE keymap[][2] = {
 	{0x01,56},{0x02,59},{0x03,8},{0x04,11},{0x05,16},{0x06,19},{0x07,24},{0x08,27},{0x09,32},{0x0a,35},{0x0b,43},{0x0c,53},{0x00,57},{0x0d,48},
@@ -236,14 +238,23 @@ static const UBYTE keymap[][2] = {
 	{0x40,60},{0x41,0},{0x42,58},{0x44,1},{0x45,63},{0x46,51},{0x4c,64+7},{0x4d,7},{0x4e,2},{0x4f,64+2},{0x5e,40},{0x4a,43},
 	{0x50,4},{0x51,64+4},{0x52,5},{0x53,64+5},{0x54,6},{0x55,64+6},{0x56,3},{0x57,64+3},{0x60,15},{0x61,52},{0x63,58},{0x64,61},{0x65,61} };
 
-/* The left Amiga key asks for another disk when it is let go, and only if it was
+/* The left Amiga key puts the next disk when it is let go, and only if it was
  * pressed alone: with others it belongs to the system (Amiga + M, Amiga + N) */
 static int alone;
 static int ontop(void) { return IntuitionBase->FirstScreen == win->WScreen; }
 
+/* a joystick or a pad: 0 if there is none */
+static int stick(int unit, u8 *j)
+{
+	ULONG p = ReadJoyPort(unit), t = p & JP_TYPE_MASK;
+	if (t != JP_TYPE_JOYSTK && t != JP_TYPE_GAMECTLR) return 0;
+	if (p & JPF_JOY_UP) *j |= 1; if (p & JPF_JOY_DOWN) *j |= 2; if (p & JPF_JOY_LEFT) *j |= 4; if (p & JPF_JOY_RIGHT) *j |= 8; if (p & JPF_BUTTON_RED) *j |= 16;
+	if (p & JPF_BUTTON_BLUE) C.keys[7] |= 16;
+	return 1;
+}
 static void input(void)
 {
-	struct IntuiMessage *m; unsigned i; u8 j = 0;
+	struct IntuiMessage *m; unsigned i; u8 j = 0, k2 = 0;
 	while ((m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
 		ULONG cl = m->Class; int c = m->Code; ReplyMsg((struct Message *)m);
 		if (cl == IDCMP_RAWKEY) {
@@ -254,7 +265,7 @@ static void input(void)
 			if (d && k == 0x5b) fast = !fast;
 			if (d && k == 0x5d) newdisk = 1;
 			if (d) alone = k == 0x66 && ontop();
-			else if (k == 0x66) { if (alone && ontop()) newdisk = 1; alone = 0; }
+			else if (k == 0x66) { if (alone && ontop()) newdisk = 2; alone = 0; }
 			if (d && k == 0x5a) { showcpu = !showcpu; metered = 0; REDRAW }
 		} else if (cl == IDCMP_INACTIVEWINDOW) { paused = !windowed; memset(down, 0, 128); alone = 0; }     /* a window goes on */
 		else if (cl == IDCMP_CLOSEWINDOW) quit = 1;
@@ -267,11 +278,14 @@ static void input(void)
 	C.restore = ON(0x5f);
 	if (ON(0x3e)) j |= 1; if (ON(0x1e)) j |= 2; if (ON(0x2d)) j |= 4; if (ON(0x2f)) j |= 8; if (ON(0x0f) || ON(0x43)) j |= 16;       /* the numeric keys */
 	for (i = 0; i < 128; i++) if (held[i]) held[i]--;
-	if (LowLevelBase) { ULONG p = ReadJoyPort(1);
-		if ((p & JP_TYPE_MASK) == JP_TYPE_JOYSTK || (p & JP_TYPE_MASK) == JP_TYPE_GAMECTLR) {
-			if (p & JPF_JOY_UP) j |= 1; if (p & JPF_JOY_DOWN) j |= 2; if (p & JPF_JOY_LEFT) j |= 4; if (p & JPF_JOY_RIGHT) j |= 8; if (p & JPF_BUTTON_RED) j |= 16;
-			if (p & JPF_BUTTON_BLUE) C.keys[7] |= 16; } }
-	C.joy1 = port == 1 ? ~j : 255; C.joy2 = port == 2 ? ~j : 255;
+	/* two players: the second one has the port of the mouse, or the numeric keys. After
+	 * a mouse was seen there, wait before believing that it is a joystick */
+	if (two) { k2 = j; j = 0; }
+	if (LowLevelBase) {
+		stick(1, &j);
+		if (two) { static int wait; u8 s = 0; if (!stick(0, &s)) wait = 25; else if (wait) wait--; else k2 |= s; }
+	}
+	C.joy1 = ~(port == 1 ? j : k2); C.joy2 = ~(port == 2 ? j : k2);
 }
 
 /* Another window may get the keyboard while ours opens, or later. If our screen is
@@ -315,7 +329,7 @@ static void flash_save(const char *path)
 }
 /* The disks of the user are only read: if a game writes, the whole disk goes to
  * Saves with the same name, and from then on it is the one that is used */
-static UBYTE *disk; static char diskname[120];
+static UBYTE *disk; static char diskname[120], diskpath[512];
 static void disk_out(void)
 {
 	BPTR f; LONG z = C.disk.size, bad = 1; int w;
@@ -364,12 +378,17 @@ static int disk_in(const char *path, UBYTE *d, LONG z)
 	disk_out(); strcpy(diskname, "PROGDIR:Saves/"); strncat(diskname, (char *)FilePart((STRPTR)path), 100);
 	if ((e = load(diskname, &z2))) { if (z2 == z) { FreeVec(d); d = e; } else FreeVec(e); }
 	if (disk_mount(d, z)) { FreeVec(d); return 0; }
-	disk = d; return 1;
+	disk = d; if (path != diskpath) strncpy(diskpath, path, sizeof diskpath - 1); return 1;
 }
 static int ask(char *, int);
 static void change_disk(void)
 {
-	static char p[512]; UBYTE *d; LONG z;
+	static char p[512]; UBYTE *d; LONG z; int n, of;
+	if (newdisk == 2 && disk && (of = games_next(diskpath, p, sizeof p, &n)) && (d = load(p, &z))) {
+		char b[120]; const char *q = (char *)FilePart((STRPTR)p); int l = strrchr(q, '.') ? strrchr(q, '.') - q : (int)strlen(q);
+		newdisk = 0; if (l > 18) q += l - 18, l = 18;
+		sprintf(b, "DISK %d/%d %.*s", n, of, l, q); message(disk_in(p, d, z) ? b : "NOT A DISK IMAGE"); return;
+	}
 	newdisk = 0; ClearPointer(win);
 	if (ask(p, sizeof p)) { if (!(d = load(p, &z))) message("CAN'T READ THAT FILE"); else message(disk_in(p, d, z) ? "DISK INSERTED" : "NOT A DISK IMAGE"); }
 	if (blank) SetPointer(win, (UWORD *)blank, 1, 16, 0, 0);
@@ -399,7 +418,7 @@ static int run(const char *path, int want, ULONG limit)
 	}
 	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
-	playing = path; C.v.show = 0; quit = paused = fast = 0; port = cfg.port; showcpu = cfg.meter; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
+	playing = path; C.v.show = 0; quit = paused = fast = 0; two = cfg.port == 3; port = two ? 2 : cfg.port; showcpu = cfg.meter; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
 	reu_free(); disk_out(); drive_off(); D15.always = 0; cart_free(); c64_power(); if (cfg.reu) { reu_open(path); C.reu.mem = reu; } msgtime = newdisk = metered = ledtime = 0; memset(digits, 0, sizeof digits);
 	if (isdisk(z) && memcmp(prg, "C64 CART", 8)) {
 		if (!disk_in(path, prg, z)) { fail("This is not a disk image that I know."); return 20; }
@@ -521,6 +540,7 @@ int main(int argc, char **argv)
 	if (arg[A_OVERLAY]) cfg.display = D_OVERLAY;
 	if (arg[A_SCALE]) { LONG n = *(LONG *)arg[A_SCALE]; cfg.size = n < 1 ? 0 : n > 4 ? 3 : n - 1; }
 	if (arg[A_JOY1]) cfg.port = 1;
+	if (arg[A_TWO]) cfg.port = 3;
 	if (arg[A_TRUE]) cfg.drive = 1;
 	if (arg[A_NOSOUND]) cfg.sound = SND_OFF;
 	if (arg[A_PAULA]) cfg.sound = SND_PAULA;

@@ -45,7 +45,7 @@ inside. Double click one, or choose it and press Return or Play. The cursor keys
 move through the list (Shift: a page, Ctrl: to the end). Save keeps the options,
 the drawer and the game in `C64060.prefs`. From the Shell:
 
-    C64060 [FILE] [AGA|RTG|WINDOW|OVERLAY] [SCALE 1-4] [JOY1] [TRUEDRIVE] [NOSOUND|PAULA|AHI|AMIGASID|USBSID|SIDBLASTER] [REU] [SIDLOG file]
+    C64060 [FILE] [AGA|RTG|WINDOW|OVERLAY] [SCALE 1-4] [JOY1|TWOJOYS] [TRUEDRIVE] [NOSOUND|PAULA|AHI|AMIGASID|USBSID|SIDBLASTER] [REU] [SIDLOG file]
            [SID8580] [VOLUME 0-15] [FRAMES n] [FAST]
 
 The joystick or pad goes in port 2 of the Amiga; the keypad does the same (8, 2, 4,
@@ -58,7 +58,8 @@ The joystick or pad goes in port 2 of the Amiga; the keypad does the same (8, 2,
     Ctrl or Tab             CTRL
     Alt                     the Commodore key
     Del                     CLR/HOME
-    left Amiga or keypad *  another disk
+    left Amiga              the next disk of the game
+    keypad *                another disk, to choose
     keypad (                CPU load, frames per second and light of the drive
     keypad )                without the limit of speed
 

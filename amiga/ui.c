@@ -22,7 +22,7 @@ struct config cfg = { D_AUTO, 2, SND_PAULA, 0, 15, 0, 1, 0, 1, "", "" };
 
 /* ---- the file with the settings ------------------------------------------------ */
 #define PREFS "PROGDIR:" NAME ".prefs"
-static const struct { const char *name; int *v, lo, hi; } item[] = { { "SCREEN", &cfg.display, 0, D_OVERLAY }, { "PORT", &cfg.port, 1, 2 }, { "SOUND", &cfg.sound, 0, SND_COUNT - 1 },
+static const struct { const char *name; int *v, lo, hi; } item[] = { { "SCREEN", &cfg.display, 0, D_OVERLAY }, { "PORT", &cfg.port, 1, 3 }, { "SOUND", &cfg.sound, 0, SND_COUNT - 1 },
 	{ "SID8580", &cfg.sid8580, 0, 1 }, { "VOLUME", &cfg.volume, 0, 15 }, { "TRUEDRIVE", &cfg.drive, 0, 1 }, { "METER", &cfg.meter, 0, 1 }, { "REU", &cfg.reu, 0, 1 }, { "SIZE", &cfg.size, 0, 3 } };
 #define ITEMS (int)(sizeof item / sizeof item[0])
 void ui_load(void)
@@ -78,7 +78,7 @@ enum { G_DRAWER = 1, G_ASK, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND, G_SID, 
 /* The games of a drawer on the left, how to play them on the right */
 int ui_choose(void)
 {
-	static const char *disp[] = { "Automatic", "AGA", "RTG (P96)", "Window", "Window (card scaled)", 0 }, *size[] = { "1x", "2x", "3x", "4x", 0 }, *ports[] = { "Port 2", "Port 1", 0 }, *snd[] = { "Off", "SID of the Trinity", "Paula", "AHI", "AmigaSID", "USBSID-Pico", "SIDBlaster-USB", 0 },
+	static const char *disp[] = { "Automatic", "AGA", "RTG (P96)", "Window", "Window (card scaled)", 0 }, *size[] = { "1x", "2x", "3x", "4x", 0 }, *ports[] = { "Port 2", "Port 1", "Two joysticks", 0 }, *snd[] = { "Off", "SID of the Trinity", "Paula", "AHI", "AmigaSID", "USBSID-Pico", "SIDBlaster-USB", 0 },
 		*sid[] = { "6581 (old)", "8580 (new)", 0 }, *drv[] = { "When needed", "Always", 0 }, *met[] = { "Hidden", "Shown", 0 }, *reu[] = { "No", "16 MB", 0 };
 	static struct TextAttr topaz = { (STRPTR)"topaz.font", 8, 0, 0 };
 	static char scanned[256], count[40]; static int started;
@@ -109,7 +109,7 @@ int ui_choose(void)
 	x += left + 8 + lw;
 	CYCLE(G_DISPLAY, "Screen", disp, cfg.display, 0);
 	CYCLE(G_SIZE, "Window size", size, cfg.size, cfg.display < D_WINDOW); gsize = g;
-	CYCLE(G_PORT, "Joystick", ports, 2 - cfg.port, 0);
+	CYCLE(G_PORT, "Joystick", ports, cfg.port > 2 ? 2 : 2 - cfg.port, 0);
 	CYCLE(G_SOUND, "Sound", snd, cfg.sound, 0);
 	CYCLE(G_SID, "SID", sid, cfg.sid8580, NOSID(cfg.sound)); gsid = g;
 	gvol = ADD(SLIDER_KIND, G_VOLUME, "Volume", x, bw - 4 * fw, GTSL_Min, 0, GTSL_Max, 15, GTSL_Level, cfg.volume, GTSL_LevelFormat, (ULONG)"%2ld", GTSL_MaxLevelLen, 2, GTSL_LevelPlace, PLACETEXT_RIGHT, GA_RelVerify, TRUE, GA_Disabled, !cfg.sound); y += rh + gap;
@@ -166,7 +166,7 @@ int ui_choose(void)
 			case G_ASK: scan = ask_drawer(w); break;
 			case G_DISPLAY: cfg.display = c; GT_SetGadgetAttrs(gsize, w, NULL, GA_Disabled, c < D_WINDOW, TAG_DONE); break;
 			case G_SIZE: cfg.size = c; break;
-			case G_PORT: cfg.port = 2 - c; break;
+			case G_PORT: cfg.port = c > 1 ? 3 : 2 - c; break;
 			case G_SOUND: cfg.sound = c;
 				GT_SetGadgetAttrs(gsid, w, NULL, GA_Disabled, NOSID(c), TAG_DONE);
 				GT_SetGadgetAttrs(gvol, w, NULL, GA_Disabled, !c, TAG_DONE); break;

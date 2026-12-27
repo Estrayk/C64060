@@ -8,4 +8,8 @@ void games_scan(const char *drawer);            /* sorted by name */
 void games_free(void);
 int  games_find(const char *path);              /* -1: not there */
 struct game *games_at(int n);
+/* the disk that goes after this one, by the names: "Game 1", "Game side B"... After
+ * the last one, the first. It gives how many there are, 0 if it is alone; *n: which
+ * one it is, from 1 */
+int  games_next(const char *path, char *next, int size, int *n);
 #endif

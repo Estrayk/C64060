@@ -2,11 +2,11 @@ Short:        Commodore 64 emulator, 68060, RTG and AGA
 Author:       Estrayk
 Uploader:     estrayk33@gmail.com
 Type:         misc/emu
-Version:      1.1
+Version:      1.2
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     68060 or Vampire, AGA or P96, C64 ROMs (not included)
 
-C64060 1.1
+C64060 1.2
 ==========
 
 C64060 is a Commodore 64 emulator written from scratch for the Amiga and
@@ -61,6 +61,8 @@ Features
 - Memory expansion (REU) of 16 MB, also with .reu files.
 - Digitised voices.
 - What a game saves is kept on disk, without changing your files.
+- One or two joysticks.
+- Games of several disks: one key puts the next one.
 - List of games: choose a drawer and play.
 - CPU load and frames per second in the border, with a light that blinks
   when the disk is read.
@@ -139,7 +141,8 @@ Screen        Automatic: RTG if there is a P96 mode for it, or else AGA.
               the card can't do it, the other window opens.
               The windows are slower: see "The windows on the Workbench".
 Window size   From 1x (320 x 240) to 4x, if there is room for it.
-Joystick      The port of the C64 where it is. Most games want port 2.
+Joystick      The port of the C64 where it is. Most games want port 2. For
+              two players, "Two joysticks": see "Controls".
 Sound         Off, SID of the Trinity, Paula (the default), AHI, AmigaSID,
               USBSID-Pico or SIDBlaster-USB. AHI uses the mode of Unit 0
               in the AHI preferences. For the last three, see "Cards with
@@ -173,6 +176,11 @@ The joystick or CD32 pad goes in port 2 of the Amiga.
 Without one, the keypad does the same: 8, 2, 4 and 6 to move, 0 or Enter
 to fire.
 
+For two players, choose "Two joysticks". The joystick in port 2 of the
+Amiga goes to port 2 of the C64, and the other player has port 1, with a
+joystick in port 1 of the Amiga, where the mouse goes, or with the
+keypad. F9 swaps them.
+
 C64                      Amiga
 --------------------------------------------
 RUN/STOP                 Esc
@@ -183,7 +191,8 @@ CLR/HOME                 Del
 
 F9            changes the joystick to the other port of the C64
 F10           leaves the game
-Left Amiga    another disk (alone; the * of the keypad does the same)
+Left Amiga    the next disk of the game (press it alone)
+Keypad *      another disk: you choose it
 Keypad (      shows or hides the CPU load, the FPS and the light
 Keypad )      full speed on and off
 
@@ -192,8 +201,14 @@ Disks
 -----
 
 The first program of the disk is loaded and started by itself. When a
-game asks for another side, press the left Amiga key, or * on the
-keypad, and choose it.
+game asks for another side, press the left Amiga key: the next disk goes
+in, and its name is shown on the screen. After the last one comes the
+first.
+
+For that, the disks have to be in the same drawer, with names that are
+only different in the number or the letter: "Game 1" and "Game 2", "Game
+side A" and "Game side B", "Game (Disk 1 Side A)"... If there is no other,
+or with the * of the keypad, you choose the disk yourself.
 
 Your files are only read. If a game writes on its disk, or in its
 EasyFlash, GMod2 or GMod3 cartridge, a copy with the changes goes to the
@@ -270,7 +285,7 @@ Shell
 -----
 
 C64060 [FILE] <game> [AGA | RTG | WINDOW | OVERLAY] [SCALE <n>]
-       [JOY1] [TRUEDRIVE]
+       [JOY1 | TWOJOYS] [TRUEDRIVE]
        [NOSOUND | PAULA | AHI | AMIGASID | USBSID | SIDBLASTER]
        [SID8580] [VOLUME <n>] [REU] [SIDLOG <file>] [FRAMES <n>]
        [FAST]
@@ -282,6 +297,7 @@ OVERLAY       The same, scaled by the graphics card.
 SCALE         The size of the window, from 1 to 4. With RTG, 2 or more asks
               for 640 x 480 even if the card has 320 x 240.
 JOY1          The joystick in port 1 of the C64.
+TWOJOYS       Two players, each one with a joystick.
 TRUEDRIVE     The complete 1541 from the beginning.
 NOSOUND       No sound.
 PAULA, AHI    The SID made by the 68060.
@@ -326,6 +342,10 @@ Developed by Estrayk with the help of Claude (Anthropic).
 
 History
 -------
+
+1.2 (27.12.2026)
+- Two joysticks, for two players. The keypad can be the second one.
+- The left Amiga key puts the next disk of the game by itself.
 
 1.1 (27.12.2026)
 - Graphics cards without a mode of 320 x 240: the picture was small, in a
