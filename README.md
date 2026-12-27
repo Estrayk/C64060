@@ -69,7 +69,7 @@ on.
 ## Not there yet
 
 * Some disks need more than a 68060 at 93 MHz while they load with a picture that
-  moves: Maniac Mansion runs slower during its introduction.
+  moves: some games run slower during their introduction.
 * The filters and the ring modulation of the SID by software.
 * `.g64` disks, tapes, NTSC.
 

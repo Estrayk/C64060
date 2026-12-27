@@ -307,7 +307,7 @@ Known limits
 - The SID made by the 68060 has no filters and no ring modulation: music
   that depends on them sounds brighter than it should.
 - A few disks play an animation while their own loader works, and that is
-  too much for a 68060: Maniac Mansion goes slower during that part. The
+  too much for a 68060: some games go slower during that part. The
   cartridge versions have no such problem.
 - No .g64 disks, tapes or NTSC. The REU does not work together with an
   EasyFlash cartridge.
