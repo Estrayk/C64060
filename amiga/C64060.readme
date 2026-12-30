@@ -340,9 +340,12 @@ Known limits
 License and credits
 -------------------
 
-C64060 is freeware, (c) 2026 Estrayk. You can use it and pass it on for
-free, as long as the archive stays complete and unchanged. It comes
-without any warranty: you use it at your own risk.
+C64060 is (c) 2026 Estrayk. It is free software: you can use it, pass it
+on and change it under the GNU General Public License, version 3 or any
+later one. It comes without any warranty: you use it at your own risk.
+The source code is in https://github.com/Estrayk/C64060
+
+C64060 is not related to Commodore. Commodore 64 is a trademark of its owner.
 
 Developed by Estrayk with the help of Claude (Anthropic).
 

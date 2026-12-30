@@ -83,4 +83,10 @@ for `test/all.sh`, the test programs of VICE in `tests/`.
 
 ## License and credits
 
-Freeware, (c) 2026 Estrayk. Developed with the help of Claude (Anthropic).
+Copyright (c) 2026 Estrayk. Developed with the help of Claude (Anthropic).
+
+C64060 is free software: you can redistribute it and change it under the terms of the
+GNU General Public License, version 3 or any later one. It comes without any
+warranty. See `LICENSE`.
+
+C64060 is not related to Commodore. Commodore 64 is a trademark of its owner.
