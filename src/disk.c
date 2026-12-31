@@ -13,7 +13,7 @@ enum { T_TALK = 0xed09, T_LISTEN = 0xed0c, T_SECOND = 0xedb9, T_TKSA = 0xedc7, T
 static const u16 traps[] = { T_TALK, T_LISTEN, T_SECOND, T_TKSA, T_CIOUT, T_UNTLK, T_UNLSN, T_ACPTR };
 
 static struct chan { u8 *buf; u32 len, pos, size; u8 mode, own, type; char name[17]; u8 path[41], npath, bt, bs; u32 total; } ch[16], old;   /* mode: 0 closed, 1 read, 2 write, 3 a block */
-static u8 cmd[256], st[64]; static int ncmd, stpos, stlen, sa, role, opening;       /* role: 1 it listens, 2 it talks */
+static u8 cmd[256], answer[64]; static int ncmd, stpos, stlen, sa, role, opening;       /* role: 1 it listens, 2 it talks */
 
 /*---------------------------------------------------------------- the image */
 static int spt(int t) { if (D.kind == 81) return 40; if (t > 35 && D.kind == 71) t -= 35; return t < 18 ? 21 : t < 25 ? 19 : t < 31 ? 18 : 17; }
@@ -27,10 +27,10 @@ static u8 *sector(int t, int s)
 static void status(int n, int t, int s)
 {
 	static const struct { u8 n; const char *s; } m[] = { {0," OK"},{1,"FILES SCRATCHED"},{26,"WRITE PROTECT ON"},{30,"SYNTAX ERROR"},{31,"SYNTAX ERROR"},{33,"SYNTAX ERROR"},{34,"SYNTAX ERROR"},{61,"FILE NOT OPEN"},{62,"FILE NOT FOUND"},{63,"FILE EXISTS"},{66,"ILLEGAL TRACK OR SECTOR"},{70,"NO CHANNEL"},{72,"DISK FULL"},{73,"CBM DOS V2.6 1541"},{74,"DRIVE NOT READY"} };
-	unsigned i, k = 0; u8 *p = st; const char *q;
+	unsigned i, k = 0; u8 *p = answer; const char *q;
 	for (i = 0; i < sizeof m / sizeof *m; i++) if (m[i].n == n) k = i;
 	*p++ = '0' + n / 10; *p++ = '0' + n % 10; *p++ = ','; for (q = m[k].s; *q; ) *p++ = *q++;
-	*p++ = ','; *p++ = '0' + t / 10 % 10; *p++ = '0' + t % 10; *p++ = ','; *p++ = '0' + s / 10 % 10; *p++ = '0' + s % 10; *p++ = 13; stlen = p - st; stpos = 0;
+	*p++ = ','; *p++ = '0' + t / 10 % 10; *p++ = '0' + t % 10; *p++ = ','; *p++ = '0' + s / 10 % 10; *p++ = '0' + s % 10; *p++ = 13; stlen = p - answer; stpos = 0;
 }
 /* free sectors */
 static u8 *bam(int t, u8 **count)
@@ -132,6 +132,7 @@ static void writefile(struct chan *c)
  * does the same now, as some loaders look at what the DOS leaves in its memory.
  * For a long file, the first block has a link to one of the last ones meanwhile. */
 static int fresh = 1;   /* the drive does not know it */
+static char lastname[17]; static int lastlen;
 static void replay(int n, struct chan *c, int closed)
 {
 	u8 b[2], *first = 0, *p; int t = c->bt, s = c->bs, k, i; u32 bytes = c->pos;
@@ -172,7 +173,7 @@ static int real(void)
 	if (cmd[0] == 'M' && cmd[1] == '-' && cmd[2] == 'R') {
 		if (!D15.rom) return 0;
 		if (!n) n = 1; if (n > 63) n = 63;
-		if (D15.on && a < 0x800) memcpy(st, D15.mem + a, n); else for (i = 0; i < n; i++) st[i] = a + i >= 0xc000 ? D15.rom[(a + i) & 16383] : 0;
+		if (D15.on && a < 0x800) memcpy(answer, D15.mem + a, n); else for (i = 0; i < n; i++) answer[i] = a + i >= 0xc000 ? D15.rom[(a + i) & 16383] : 0;
 		stlen = n; stpos = 0; return 1;
 	}
 	if (!disk_real()) return 0;
@@ -187,7 +188,7 @@ static void command(void)
 	while (ncmd && cmd[ncmd - 1] == 13) ncmd--;
 	if (!ncmd) return;
 	cmd[ncmd] = 0; p = cmd; e = cmd + ncmd; status(0, 0, 0);
-	if (cmd[0] == 'M' && cmd[1] == '-') { if (cmd[2] == 'E' || cmd[2] == 'W') { D.needs++; memcpy(last, cmd + 2, 3); } if (cmd[2] == 'R') { int n = ncmd > 5 ? cmd[5] : 1; if (n > 60) n = 60; memset(st, 0, n); stlen = n; stpos = 0; } return; }
+	if (cmd[0] == 'M' && cmd[1] == '-') { if (cmd[2] == 'E' || cmd[2] == 'W') { D.needs++; memcpy(last, cmd + 2, 3); } if (cmd[2] == 'R') { int n = ncmd > 5 ? cmd[5] : 1; if (n > 60) n = 60; memset(answer, 0, n); stlen = n; stpos = 0; } return; }
 	disk_busy++;
 	if (cmd[0] == 'U' && (cmd[1] == '1' || cmd[1] == '2' || cmd[1] == 'A' || cmd[1] == 'B')) {
 		u8 *x; p += 2; number(&p, e, &a); number(&p, e, &b); number(&p, e, &t); number(&p, e, &s); a &= 15;
@@ -215,7 +216,7 @@ static void command(void)
 }
 static void open_(int n)
 {
-	struct chan *c = &ch[n]; char *p = (char *)cmd, *q, *x; int len, type = 0, w = n == 1, over = 0; u8 *e; static char lastname[17]; static int lastlen;
+	struct chan *c = &ch[n]; char *p = (char *)cmd, *q, *x; int len, type = 0, w = n == 1, over = 0; u8 *e;
 	cmd[ncmd] = 0;
 	if (n == 15) { command(); return; }
 	closech(n); status(0, 0, 0); if (!ncmd) return;
@@ -248,7 +249,7 @@ static int talkbyte(void)
 {
 	if (sa != 15) disk_busy++;
 	struct chan *c = &ch[sa & 15]; int v;
-	if ((sa & 15) == 15) { if (stpos >= stlen) status(0, 0, 0); v = st[stpos++]; if (stpos >= stlen) { st90(0x40); status(0, 0, 0); } return v; }
+	if ((sa & 15) == 15) { if (stpos >= stlen) status(0, 0, 0); v = answer[stpos++]; if (stpos >= stlen) { st90(0x40); status(0, 0, 0); } return v; }
 	if (c->mode == 3) { v = c->buf[c->pos & 255]; if (c->pos + 1 >= c->len) { st90(0x40); c->pos = 0; } else c->pos++; return v; }
 	if (c->mode != 1 || c->pos >= c->len) return -1;
 	v = c->buf[c->pos++]; if (c->pos >= c->len) st90(0x40);
@@ -337,3 +338,19 @@ void disk_start(void) { drive_boot(); memcpy(C.ram + 631, "L\xcf\"*\",8,1\r", 10
 /* what was being written goes to the image */
 void disk_eject_files(void) { closeall(); }
 void disk_eject(void) { drive_flush(); closeall(); role = opening = ncmd = sa = stpos = stlen = 0; memset(&old, 0, sizeof old); fresh = 1; memset(&D, 0, sizeof D); bank(); }
+/* the files that are open, with all that is in them */
+void disk_state(void)
+{
+	int i;
+	for (i = 0; i <= 16; i++) {
+		struct chan *c = i < 16 ? &ch[i] : &old; u8 *was = c->buf;
+		ST(c->len); ST(c->pos); ST(c->size); ST(c->mode); ST(c->type); ST(c->name); ST(c->path); ST(c->npath); ST(c->bt); ST(c->bs); ST(c->total);
+		if (i == 16) break;
+		if (st_load) {
+			free(was); c->own = 0; c->buf = c->size ? malloc(c->size) : 0;
+			if (c->size && !c->buf) { st(0, c->len); c->mode = c->npath = 0; c->len = c->pos = c->size = 0; continue; }      /* no memory: it is closed */
+		}
+		st(c->buf, c->len);
+	}
+	ST(cmd); ST(answer); ST(ncmd); ST(stpos); ST(stlen); ST(sa); ST(role); ST(opening); ST(fresh); ST(lastname); ST(lastlen); ST(D.needs); ST(D.used); ST(D.autorun);
+}

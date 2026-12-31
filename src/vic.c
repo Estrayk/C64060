@@ -1,4 +1,4 @@
-/* vic.c - MOS 6569 (PAL VIC-II), as described in Christian Bauer's article
+/* vic.c - MOS 6569 (PAL VIC-II) and 6567R8 (NTSC), as described in Christian Bauer's article
  *
  * The chip is always done late, a line at a time: what the program writes to
  * it is kept in a log with its cycle. Most lines are then drawn at once by
@@ -165,7 +165,7 @@ static void cycle1(void)
 }
 static void cycle(void)
 { VP;
-	static int endx; int c = V.cyc, n; static u8 px[48 * 8 + 16], fp[48 * 8 + 16], sd[8][4];
+	static int endx; int c = V.cyc, n, z = C.ntsc;        /* z: an NTSC chip does the sprites a cycle later */ static u8 px[48 * 8 + 16], fp[48 * 8 + 16], sd[8][4], sr[64];
 	if (c == 1) { cycle1(); return; }
 	apply(c);
 	if (c == 2) { if (!V.raster) rastercheck(V.t); memset(fp, 0, sizeof fp); }
@@ -205,24 +205,25 @@ static void cycle(void)
 	}
 	/* The border opens at x = 24 or 31 and closes at 344 or 335: x = 24 is the first pixel of cycle 17 */
 	{ int wide = R[0x16] & 8, was = V.mborder, at = 0, x = (c - 13) * 8, i, k = R[0x20] & 15;
-	  if (c == 63 || c == 17) vertical();
+	  if (c == LCYC || c == 17) vertical();
 	  if (c == 17) { if (!V.vborder) V.mborder = 0; at = wide ? 0 : 7; }
 	  else if (c == (wide ? 57 : 55)) { V.mborder = 1; at = wide ? 0 : 7; }
 	  if (x >= 0 && x < 384) for (i = 0; i < 8; i++) V.bpx[x + i] = (i < at ? was : V.mborder) || V.vborder ? k : 255; }
 	if (c == 16) sprites16();
-	if (c == 55 || c == 56) sprites55();
+	if (c == 55 + z || c == 56 + z) sprites55();
 	if (c == 56) V.expf ^= R[0x17] & V.dma;
-	if (c == 58) { sprites58(); rows(); }
+	if (c == 58) rows();
+	if (c == 58 + z) sprites58();
 	if (c == 61) {          /* everything on this line is known; what is written from cycle 57 on does not count for the sprites */
 		int i; for (n = 0; n < 48; n++) { u32 a = 0, f = 0; for (i = 0; i < 8; i++) { a = a << 4 | px[n * 8 + i]; f = f << 4 | (fp[n * 8 + i] ? 15 : 0); } lbuf[n] = a; fg[n] = f; }
-		{ u8 d = V.disp; u8 nx[8][4]; memcpy(nx, V.sdat, sizeof nx); memcpy(V.sdat, sd, sizeof nx); V.disp = V.disp57; V.xs = 0; V.sprok = 0; sprites(); V.dirty = 1; V.disp = d; memcpy(V.sdat, nx, sizeof nx); }
+		{ u8 d = V.disp; u8 nx[8][4], nr[64]; memcpy(nx, V.sdat, sizeof nx); memcpy(V.sdat, sd, sizeof nx); V.disp = V.disp57; V.xs = 0; V.sprok = 0; memcpy(nr, V.lr, 64); memcpy(V.lr, sr, 0x11); memcpy(V.lr + 0x1b, sr + 0x1b, 3); memcpy(V.lr + 0x25, sr + 0x25, 10); sprites(); memcpy(V.lr, nr, 64); V.sprok = 0; V.dirty = 1; V.disp = d; memcpy(V.sdat, nx, sizeof nx); }
 		for (n = 0; n < 384; n++) if (V.bpx[n] != 255) { int s = 4 * (7 - (n & 7)); lbuf[n >> 3] = (lbuf[n >> 3] & ~(15U << s)) | (u32)V.bpx[n] << s; }
 		if (V.show) { V.solid[V.raster] = 255; V.linesig[V.raster] = 0; out(); }
 	}
-	if (c == 57) { V.disp57 = V.disp; memcpy(sd, V.sdat, sizeof sd); }     /* 0 and 1 are read for the next line before this one is drawn */
-	if (c == 58 || c == 60 || c == 62) fetch((c - 58) >> 1); 
+	if (c == 57) { V.disp57 = V.disp; memcpy(sd, V.sdat, sizeof sd); memcpy(sr, V.lr, 64); }     /* 0 and 1 are read for the next line before this one is drawn */
+	if (c == 58 + z || c == 60 + z || c == 62 + z) fetch((c - 58 - z) >> 1);
 	V.t++;
-	if (++V.cyc > 63) { apply(64); next37(); V.cyc = 1; V.nlog = V.done = 0; V.hard = V.log20 = C.vpre = C.vn17 = C.vn16 = C.vside = C.vop = 0; V.exact = 0; V.dirty = 1; }
+	if (++V.cyc > LCYC) { apply(LCYC + 1); next37(); V.cyc = 1; V.nlog = V.done = 0; V.hard = V.log20 = C.vpre = C.vn17 = C.vn16 = C.vside = C.vop = 0; V.exact = 0; V.dirty = 1; }
 }
 
 
@@ -312,7 +313,7 @@ void vic_sides(void)
 			int c = V.log[i].cyc, w = V.log[i].val, r = V.log[i].reg;
 			if (r == 0x11) {
 				C.vlate |= 2; C.vl11 = w; if (c < 58) { C.vlate |= 8; C.vb11 = w; }
-				else if (c < 63 && V.den && V.raster >= 0x30 && V.raster <= 0xf7 && !((w ^ V.raster) & 7)) C.vlate |= 32;      /* a bad line after all: the next one shows characters */
+				else if (c < LCYC && V.den && V.raster >= 0x30 && V.raster <= 0xf7 && !((w ^ V.raster) & 7)) C.vlate |= 32;      /* a bad line after all: the next one shows characters */
 			}
 			else if (r == 0x18 || r == BANK) {
 				int o = m18;
@@ -451,8 +452,8 @@ int vic_fastline(void)
 	} else for (i = V.done; i < V.nlog; i++) V.dirty = 1;
 	if (V.display) V.vc = (V.vc + 40) & 1023;
 	if (V.nlog) apply(55);
-	sprites55(); if (V.nlog) { apply(56); sprites55(); }
-	V.expf ^= R[0x17] & V.dma;
+	if (C.ntsc) { if (V.nlog) apply(56); sprites55(); V.expf ^= R[0x17] & V.dma; if (V.nlog) { apply(57); sprites55(); } }
+	else { sprites55(); if (V.nlog) { apply(56); sprites55(); } V.expf ^= R[0x17] & V.dma; }
 	if (V.disp && (V.show || C.collw)) {
 		static u32 keep[48];
 		if (V.nlog) apply(57);
@@ -467,14 +468,14 @@ int vic_fastline(void)
 		}
 	}
 	if (V.show && !drawn) out();
-	if (V.nlog) { apply(58); V.bad = isbadline(); if (V.bad) V.display = 1; }
+	if (V.nlog) { apply(58); V.bad = isbadline(); if (V.bad) V.display = 1; if (C.ntsc) apply(59); }
 	if (V.dma | V.disp) sprites58(); else V.ends = 0;
 	rows();
-	if (V.dma & 7) { fetch(0); if (V.nlog) apply(60); fetch(1); if (V.nlog) apply(62); fetch(2); }
+	if (V.dma & 7) { fetch(0); if (V.nlog) apply(60 + C.ntsc); fetch(1); if (V.nlog) apply(62 + C.ntsc); fetch(2); }
 	if (V.raster == 0x30 && !V.den) for (i = 0; i < V.nlog; i++) if (V.log[i].reg == 0x11 && (V.log[i].val & 0x10)) V.den = 1;
-	if (V.den && V.raster >= 0x30 && V.raster <= 0xf7) for (i = V.done; i < V.nlog; i++) if (V.log[i].reg == 0x11 && V.log[i].cyc < 63 && !((V.log[i].val ^ V.raster) & 7)) V.display = 1;
-	if (V.nlog) { apply(64); V.nlog = V.done = 0; V.hard = V.log20 = C.vpre = C.vn17 = C.vn16 = C.vside = C.vop = 0; }
-	vertical(); next37(); V.bafrom = 99; V.t = V.t0 + 63; V.cyc = 1;
+	if (V.den && V.raster >= 0x30 && V.raster <= 0xf7) for (i = V.done; i < V.nlog; i++) if (V.log[i].reg == 0x11 && V.log[i].cyc < LCYC && !((V.log[i].val ^ V.raster) & 7)) V.display = 1;
+	if (V.nlog) { apply(LCYC + 1); V.nlog = V.done = 0; V.hard = V.log20 = C.vpre = C.vn17 = C.vn16 = C.vside = C.vop = 0; }
+	vertical(); next37(); V.bafrom = 99; V.t = V.t0 + LCYC; V.cyc = 1;
 	return 1;
 }
 
@@ -504,8 +505,8 @@ void vic_sync_c(u32 t)
 { VP;
 	while ((s32)(t - V.t) > 0) {
 		if (V.cyc == 1) { cycle1(); continue; }
-		if (V.cyc > 2 || V.exact) { if (!V.exact) V.exact = 1; if ((s32)(t - V.t0) < 63) return; do cycle(); while (V.cyc != 1); V.slow++; continue; }
-		if ((s32)(t - V.t0) < 63) { if (!V.raster && !V.zero && (s32)(t - V.t0) > 1) { V.zero = 1; rastercheck(V.t0 + 1); } return; }
+		if (V.cyc > 2 || V.exact) { if (!V.exact) V.exact = 1; if ((s32)(t - V.t0) < LCYC) return; do cycle(); while (V.cyc != 1); V.slow++; continue; }
+		if ((s32)(t - V.t0) < LCYC) { if (!V.raster && !V.zero && (s32)(t - V.t0) > 1) { V.zero = 1; rastercheck(V.t0 + 1); } return; }
 		V.zero = 0;
 		if (!vic_fastline()) V.exact = 1;
 	}
@@ -564,7 +565,7 @@ void vic_bank(int bank, u32 t)
 	logwrite(BANK, bank, t); x = t - V.t0 + 1;
 	nobad = !V.den || (V.r[0x11] ^ V.raster) & 7;
 	if (x > 0 && V.cyc == 2 && x < 16 && (x < 12 || nobad)) C.vpre = 1;
-	else if (V.cyc == 2 && x > 15 && x < 64 && V.shadow && (x > 54 ? x < 58 || !((V.dma | (V.ylin[V.raster & 255] & V.r[0x15])) & 7) : nobad)) C.vn16++;
+	else if (V.cyc == 2 && x > 15 && x <= LCYC && V.shadow && (x > 54 ? x < 58 || !((V.dma | (V.ylin[V.raster & 255] & V.r[0x15])) & 7) : nobad)) C.vn16++;
 	else V.hard = 1;
 	if (x < 58) pointers(x);
 	V.bank = bank;
@@ -588,10 +589,10 @@ void vic_write(int r, int v, u32 t)
 	/* The sprites of this line are drawn when the end of the line comes: what is written
 	 * there is for the next one. Y is compared until cycle 58 */
 	if (V.cyc == 2 && t + 1 - V.t0 >= 54 && t + 1 - V.t0 <= LCYC && (r <= 0x10 || (r >= 0x1b && r <= 0x1d) || r >= 0x25) && V.raster && !V.exact && !V.always && !C.testing && !V.hard
-		&& !(r < 16 && r & 1 && t + 1 - V.t0 < 59 && (v == (V.raster & 255) || V.r[r] == (V.raster & 255)))) vic_early();
+		&& !(r < 16 && r & 1 && t + 1 - V.t0 < 59 + C.ntsc && (v == (V.raster & 255) || V.r[r] == (V.raster & 255)))) vic_early();
 	logwrite(r, v, t); if (r < 16 && r & 1) { V.ysel[V.r[r]] &= ~(1 << (r >> 1)); V.ysel[v] |= 1 << (r >> 1); } V.r[r] = v; x = t - V.t0 + 1;
 	if (V.nlog && (r == 0x11 || (r >= 0x16 && r <= 0x18) || r < 0x20 && x >= 54 || r >= 0x25 && x >= 54)) {
-		if (x > 0 && V.cyc == 2 && x < 16 && (x < 12 || r == 0x16 || r == 0x17 || ((V.r[0x11] ^ V.raster) & 7 && (r == 0x18 || (r == 0x11 && x < 14))))) C.vpre = 1; else if (r == 0x17 && x > 15 && x < 55) C.vn17++; else if (x > 15 && x < 64 && V.shadow && V.cyc == 2 && (r == 0x16 || (r == 0x11 && x > 54)
+		if (x > 0 && V.cyc == 2 && x < 16 && (x < 12 || r == 0x16 || r == 0x17 || ((V.r[0x11] ^ V.raster) & 7 && (r == 0x18 || (r == 0x11 && x < 14))))) C.vpre = 1; else if (r == 0x17 && x > 15 && x < 55) C.vn17++; else if (x > 15 && x <= LCYC && V.shadow && V.cyc == 2 && (r == 0x16 || (r == 0x11 && x > 54)
 			|| (r == 0x18 && (x > 54 ? x < 58 || !((V.dma | (V.ylin[V.raster & 255] & V.r[0x15])) & 7) : !V.den || (V.r[0x11] ^ V.raster) & 7)))) C.vn16++; else V.hard = 1; }
 	/* what fastline() can not do in the middle of a line */
 	if (r == 0x11) {
@@ -605,4 +606,14 @@ void vic_write(int r, int v, u32 t)
 	}
 	else if (r == 0x18) { if (x < 57) pointers(x); }
 	else if (r <= 0x17) { if (r != 0x10 && r != 0x16 && !(r == 0x17 && x > 15) && !(r < 16 && !(r & 1))) c64_busresched(); }
+}
+/* what the chip is; all the rest is made again */
+void vic_state(void)
+{ VP;
+	ST(V.r); ST(V.t); ST(V.t0); ST(V.raster); ST(V.cyc); ST(V.vc); ST(V.vcbase); ST(V.rc); ST(V.vmli); ST(V.display); ST(V.den); ST(V.bad); ST(V.exact); ST(V.zero); ST(V.lr); ST(V.lbank); ST(V.bank);
+	ST(V.log); ST(V.nlog); ST(V.done); ST(V.cbuf); ST(V.kbuf); ST(V.irq); ST(V.vborder); ST(V.mborder); ST(V.dma); ST(V.disp); ST(V.disp57); ST(V.expf); ST(V.coll_ss); ST(V.coll_sb);
+	ST(V.mc); ST(V.mcbase); ST(V.sdat); ST(V.rasterhit); ST(V.irq_t); ST(V.bafrom); ST(V.ysel); ST(V.ylin); ST(V.ends); ST(V.mok); ST(V.hard); ST(V.log20); ST(V.frames); ST(collt); ST(collreads);
+	if (!st_load) return;
+	V.dirty = V.latch = V.flatch = V.keybad = 1; V.idle = V.sprok = V.fmode = 0; V.idleval = V.lutmode = -1; V.sigbase = 0; V.rowsig = 0;
+	memset(V.solid, 255, sizeof V.solid); memset(V.linesig, 0, sizeof V.linesig);
 }

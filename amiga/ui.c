@@ -18,13 +18,13 @@
 #include "sound.h"
 
 extern struct Library *AslBase; struct Library *GadToolsBase;
-struct config cfg = { D_AUTO, 2, SND_PAULA, 0, 15, 0, 1, 0, 1, 0, "", "" };
+struct config cfg = { D_AUTO, 2, SND_PAULA, 0, 15, 0, 1, 0, 1, 0, V_AUTO, 0, "", "" };
 const char *palette_name[] = { "Default", "Colodore", "C64HQ", 0 };
 
 /* ---- the file with the settings ------------------------------------------------ */
 #define PREFS "PROGDIR:" NAME ".prefs"
 static const struct { const char *name; int *v, lo, hi; } item[] = { { "SCREEN", &cfg.display, 0, D_OVERLAY }, { "PORT", &cfg.port, 1, 3 }, { "SOUND", &cfg.sound, 0, SND_COUNT - 1 },
-	{ "SID8580", &cfg.sid8580, 0, 1 }, { "VOLUME", &cfg.volume, 0, 15 }, { "TRUEDRIVE", &cfg.drive, 0, 1 }, { "METER", &cfg.meter, 0, 1 }, { "REU", &cfg.reu, 0, 1 }, { "SIZE", &cfg.size, 0, 3 }, { "PALETTE", &cfg.palette, 0, PALETTES - 1 } };
+	{ "SID8580", &cfg.sid8580, 0, 1 }, { "VOLUME", &cfg.volume, 0, 15 }, { "TRUEDRIVE", &cfg.drive, 0, 1 }, { "METER", &cfg.meter, 0, 1 }, { "REU", &cfg.reu, 0, 1 }, { "SIZE", &cfg.size, 0, 3 }, { "PALETTE", &cfg.palette, 0, PALETTES - 1 }, { "VIDEO", &cfg.video, 0, V_NTSC }, { "BUTTON2", &cfg.button2, 0, 1 } };
 #define ITEMS (int)(sizeof item / sizeof item[0])
 void ui_load(void)
 {
@@ -86,7 +86,7 @@ static void default_drawer(void)
 	UnLock(l);
 }
 
-enum { G_DRAWER = 1, G_ASK, G_LOAD, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND, G_SID, G_VOLUME, G_DRIVE, G_METER, G_REU, G_PALETTE, G_SIZE, G_PLAY, G_SAVE, G_QUIT };
+enum { G_DRAWER = 1, G_ASK, G_LOAD, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND, G_SID, G_VOLUME, G_DRIVE, G_METER, G_REU, G_PALETTE, G_VIDEO, G_BUTTON2, G_BASIC, G_SIZE, G_PLAY, G_SAVE, G_QUIT };
 
 /* the other cards have the SID that somebody put in them */
 #define NOSID(s) (!(s) || (s) >= SND_ASID)
@@ -95,7 +95,7 @@ enum { G_DRAWER = 1, G_ASK, G_LOAD, G_LIST, G_COUNT, G_DISPLAY, G_PORT, G_SOUND,
 int ui_choose(void)
 {
 	static const char *disp[] = { "Automatic", "AGA", "RTG (P96)", "Window", "Window (card scaled)", 0 }, *size[] = { "1x", "2x", "3x", "4x", 0 }, *ports[] = { "Port 2", "Port 1", "Two joysticks", 0 }, *snd[] = { "Off", "Trinity SID core", "Paula", "AHI", "AmigaSID", "USBSID-Pico", "SIDBlaster-USB", 0 },
-		*sid[] = { "6581 (old)", "8580 (new)", 0 }, *drv[] = { "When needed", "Always", 0 }, *met[] = { "Hidden", "Shown", 0 }, *reu[] = { "No", "16 MB", 0 };
+		*sid[] = { "6581 (old)", "8580 (new)", 0 }, *drv[] = { "When needed", "Always", 0 }, *met[] = { "Hidden", "Shown", 0 }, *reu[] = { "No", "16 MB", 0 }, *video[] = { "Automatic", "PAL", "NTSC", 0 }, *button2[] = { "Space", "Up", 0 };
 	static struct TextAttr topaz = { (STRPTR)"topaz.font", 8, 0, 0 };
 	static char scanned[256], count[40]; static int started;
 	struct Screen *s = LockPubScreen(NULL); struct Window *w = 0; struct Gadget *list = 0, *g, *str, *glist, *gcount = 0, *gsid, *gvol, *gsize; APTR vi = 0;
@@ -112,7 +112,9 @@ int ui_choose(void)
 	fw = s->RastPort.Font->tf_XSize; th = fh = s->RastPort.Font->tf_YSize;
 	/* a low screen with a big font: the one of the ROM leaves more room */
 	if (small && fh > 9) { fw = fh = 8; ng.ng_TextAttr = &topaz; } else ng.ng_TextAttr = s->Font;
-	rh = s->Height < 220 ? fh + 4 : fh + 6; /* an NTSC screen has 200 lines */
+	rh = fh + 6;
+	/* a low screen: as much as it needs to have room for the 15 rows; an NTSC one has 200 lines */
+	while (small && 15 * (rh + gap) + s->WBorTop + th + 1 + 11 + s->WBorBottom > s->Height - s->BarHeight - 1 && rh > fh + 1) { if (gap) gap--; else rh--; }
 	lw = 12 * fw; bw = 22 * fw; left = 38 * fw; ww = 8 + left + 8 + lw + bw + 8;
 	if (ww + s->WBorLeft + s->WBorRight > s->Width) { left -= ww + s->WBorLeft + s->WBorRight - s->Width; ww = 8 + left + 8 + lw + bw + 8; }
 	ng.ng_VisualInfo = vi; ng.ng_Height = rh; ng.ng_Flags = PLACETEXT_LEFT;
@@ -132,9 +134,12 @@ int ui_choose(void)
 	CYCLE(G_DRIVE, "Full 1541", drv, cfg.drive, 0);
 	CYCLE(G_METER, "CPU and FPS", met, cfg.meter, 0);
 	CYCLE(G_REU, "REU", reu, cfg.reu, 0);
-	CYCLE(G_PALETTE, "Palette", palette_name, cfg.palette, 0); y += gap;
+	CYCLE(G_PALETTE, "Palette", palette_name, cfg.palette, 0);
+	CYCLE(G_VIDEO, "Video", video, cfg.video, 0);
+	CYCLE(G_BUTTON2, "Button 2", button2, cfg.button2, 0);
+	ng.ng_Flags = PLACETEXT_IN; ADD(BUTTON_KIND, G_BASIC, "Commodore _BASIC", x, bw, GT_Underscore, '_'); ng.ng_Flags = PLACETEXT_LEFT; y += rh + 2 * gap;
 	/* the list goes down to the buttons; longer if the screen is high */
-	bottom = y + rh;
+	bottom = y + rh; if (!small) bottom += rh + 4;
 	if (!small && bottom < top + 22 * (fh + 1) + 4) bottom = top + 22 * (fh + 1) + 4;
 	y = bottom - 2 * rh - (small ? 2 : 8);
 	if (y > ng.ng_TopEdge + rh) gcount = ADD(TEXT_KIND, G_COUNT, "Found", x, bw, GTTX_Text, (ULONG)count);
@@ -166,7 +171,7 @@ int ui_choose(void)
 			if (cl == IDCMP_CLOSEWINDOW) id = G_QUIT;
 			if (cl == IDCMP_REFRESHWINDOW) { GT_BeginRefresh(w); GT_EndRefresh(w, TRUE); }
 			if (cl == IDCMP_VANILLAKEY) {
-				if (c == 'p' || c == 'P' || c == 13) id = G_PLAY; else if (c == 's' || c == 'S') id = G_SAVE; else if (c == 'l' || c == 'L') id = G_LOAD; else if (c == 'q' || c == 'Q' || c == 27) id = G_QUIT;
+				if (c == 'p' || c == 'P' || c == 13) id = G_PLAY; else if (c == 's' || c == 'S') id = G_SAVE; else if (c == 'l' || c == 'L') id = G_LOAD; else if (c == 'b' || c == 'B') id = G_BASIC; else if (c == 'q' || c == 'Q' || c == 27) id = G_QUIT;
 			}
 			if (cl == IDCMP_RAWKEY && (c == 0x4c || c == 0x4d) && ngames) {         /* up, down; with shift a page, with ctrl to the end */
 				int d = q & IEQUALIFIER_CONTROL ? ngames : q & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT) ? page : 1;
@@ -194,6 +199,9 @@ int ui_choose(void)
 			case G_METER: cfg.meter = c; break;
 			case G_REU: cfg.reu = c; break;
 			case G_PALETTE: cfg.palette = c; break;
+			case G_VIDEO: cfg.video = c; break;
+			case G_BUTTON2: cfg.button2 = c; break;
+			case G_BASIC: res = 3; break;
 			case G_QUIT: res = 0; break;
 			}
 			if (scan) {

@@ -116,7 +116,7 @@ void reu_dma(void)
 {
 	struct vic *v = &C.v; u32 e, from = C.clk; int cost = (X.cmd & 3) == SWAP ? 2 : 1;
 	vic_sync(C.clk);
-	e = v->t - (v->cyc - 1) + 64; while ((s32)(e - C.clk) <= 0) e += 63;
+	e = v->t - (v->cyc - 1) + LCYC + 1; while ((s32)(e - C.clk) <= 0) e += LCYC;
 	if ((s32)(C.ev - e) < 0) e = C.ev;
 	do {
 		int i; u32 n, z = e;

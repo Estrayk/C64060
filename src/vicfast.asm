@@ -15,8 +15,6 @@
 	xref	_C,_vic_sync_c,_vic_halt_c,_vic_fastline,_vic_setup,_vic_latch
 	xref	_vic_sprsetup,_vic_touch,_vic_hit,_vic_raise,_v_line,_v_sprite,_v_spritep,_v_spritef,_v_diff
 	include	"offs.i"
-LCYC	equ	63
-LINES	equ	312
 	section	code,code
 
 ; void vic_sync(u32 t): all the lines that ended before t
@@ -31,7 +29,7 @@ _vic_sync:
 	moveq	#2,d0
 	cmp.l	VCYC(a0),d0
 	bne.b	vs1
-	moveq	#LCYC,d0
+	move.l	LCYC(a0),d0
 	cmp.l	d0,d1
 	bge.b	vs1			; the line has not ended
 	tst.l	VEXACT(a0)
@@ -56,7 +54,7 @@ vsl:	move.l	(sp),d1
 	bne.b	vsc
 	tst.l	VRASTER(a5)
 	beq.b	vsc
-	moveq	#LCYC,d2
+	move.l	LCYC(a5),d2
 	sub.l	VT0(a5),d1
 	cmp.l	d2,d1
 	blt.b	vse
@@ -77,7 +75,7 @@ newline:
 	move.l	VRASTER(a5),d3
 	move.l	VT(a5),d4
 	addq.l	#1,d3
-	cmp.l	#LINES,d3
+	cmp.l	LINES(a5),d3
 	beq.b	vsc			; a new frame
 	moveq	#0,d0
 	moveq	#0,d1
@@ -167,7 +165,7 @@ _c64_read:
 	sub.l	CPU_CYC(a0),d1
 	move.l	d0,-(sp)
 	sub.l	VT0(a0),d1
-	moveq	#LCYC,d0
+	move.l	LCYC(a0),d0
 	cmp.l	d0,d1
 	bge.b	rdc2			; the line has ended
 	moveq	#2,d0
@@ -265,7 +263,7 @@ wrh:	moveq	#$18,d1
 	beq.b	wrc
 	movem.l	d2-d3,-(sp)
 	moveq	#2,d2
-	moveq	#63,d3
+	move.l	LCYC(a0),d3
 	cmp.l	VCYC(a0),d2
 	bne.w	wh8
 	cmp.l	d3,d1
@@ -1075,7 +1073,7 @@ f2:	addq.l	#1,a2
 	tst.l	d2
 	bne.b	f1
 	move.b	d4,VENDS(a5)
-fin:	moveq	#LCYC,d0
+fin:	move.l	LCYC(a5),d0
 	clr.b	VOP(a5)
 	tst.b	VLATE(a5)
 	beq.b	fin2

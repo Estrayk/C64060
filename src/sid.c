@@ -165,7 +165,7 @@ static int talks(u32 c1)
 void sid_open(u32 r, int m)
 {
 	model = m; over = r > 40000 ? 2 : 4;
-	cps = (u32)(((unsigned long long)985248 << 16) / r); subcyc = cps / over;
+	cps = (u32)(((unsigned long long)C.hz << 16) / r); subcyc = cps / over;
 	memset(V, 0, sizeof V); V[0].lfsr = V[1].lfsr = V[2].lfsr = 0x7ffff8; dc = 0; rest = 0; vol = 0;
 }
 void sid_state(const u8 *r, u32 c) { int i; for (i = 0; i < 21; i++) set(i, r[i]); if (vol != (r[24] & 15)) { vol = r[24] & 15; dc = 0; } now = xclk = c; rest = 0; for (i = 0; i < 3; i++) { X[i].phase = V[i].phase; X[i].freq = V[i].freq; X[i].test = V[i].ctl & 8; } }

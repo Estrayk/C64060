@@ -2,11 +2,11 @@ Short:        Commodore 64 emulator, 68060, RTG and AGA
 Author:       Estrayk
 Uploader:     estrayk33@gmail.com
 Type:         misc/emu
-Version:      1.4
+Version:      1.5
 Architecture: m68k-amigaos >= 3.1.0
 Requires:     68060 at 100 MHz, AGA or P96, C64 ROMs (not included)
 
-C64060 1.4
+C64060 1.5
 ==========
 
 C64060 is a Commodore 64 emulator written from scratch for the Amiga and
@@ -43,8 +43,8 @@ That is where C64060 comes in: a Commodore 64 for the 68060 at 100 MHz.
 Features
 --------
 
-- PAL Commodore 64 at its real speed, 50 frames per second, however fast
-  the Amiga is.
+- PAL or NTSC Commodore 64 at its real speed, 50 or 60 frames per second,
+  however fast the Amiga is.
 - RTG (P96) and AGA full screen, or a window on the Workbench, that can
   be resized if the graphics card scales it.
 - Programs (.prg), disks (.d64, .d81) and cartridges (.crt).
@@ -59,6 +59,8 @@ Features
   SIDBlaster-USB card.
 - Memory expansion (REU) of 16 MB, also with .reu files.
 - Digitised voices.
+- Saved states, one for each game.
+- The BASIC of the C64, without any game.
 - What a game saves is kept on disk, without changing your files.
 - One or two joysticks.
 - Games of several disks: one key puts the next one.
@@ -160,6 +162,11 @@ CPU and FPS   Shows them in the border, or in the title of the window.
 REU           No, or 16 MB: see "The memory expansion".
 Palette       The 16 colours: Default, softer, or Colodore and C64HQ, that
               are known from VICE.
+Video         Automatic, PAL or NTSC: see "PAL and NTSC".
+Button 2      What the second button of the joystick does: Space, or Up,
+              for the games that jump with the joystick up.
+Commodore BASIC
+              Starts the C64 without any game: see "The BASIC".
 Play          Plays the chosen game. F10 comes back to the list.
 Save          Keeps the drawer, the game and all the options.
 Quit          Leaves.
@@ -171,6 +178,7 @@ Shift + up/down     one page
 Ctrl + up/down      first or last game
 Return or P         Play
 L                   Load + Run
+B                   Commodore BASIC
 S                   Save
 Esc or Q            Quit
 
@@ -181,6 +189,9 @@ Controls
 The joystick or CD32 pad goes in port 2 of the Amiga.
 Without one, the keypad does the same: 8, 2, 4 and 6 to move, 0 or Enter
 to fire.
+
+The second button is the space bar, or up if you choose it in the window.
+With up, you can jump with a button in games like The Great Giana Sisters.
 
 For two players, choose "Two joysticks". The joystick in port 2 of the
 Amiga goes to port 2 of the C64, and the other player has port 1, with a
@@ -198,6 +209,8 @@ CLR/HOME                 Del
 F9            changes the joystick to the other port of the C64
 F10           leaves the game
 Left Amiga    the next disk of the game (press it alone)
+Left Amiga + S    saves the state
+Left Amiga + L    loads the state
 Keypad *      another disk: you choose it
 Keypad (      shows or hides the CPU load, the FPS and the light
 Keypad )      full speed on and off
@@ -220,6 +233,44 @@ Your files are only read. If a game writes on its disk, or in its
 EasyFlash, GMod2 or GMod3 cartridge, a copy with the changes goes to the
 drawer Saves, next to the program, and that copy is used from then on.
 To go back to the original, delete it.
+
+
+Saved states
+------------
+
+Left Amiga + S keeps the game just as it is, and Left Amiga + L comes back to
+that moment, now or another day: start the same game and press it. Each game
+has one state, in the drawer States, next to the program. From the Shell you
+can have as many as you like, with STATE.
+
+The disks are not in the state, only which one was in the drive: C64060 puts
+it in again. A state with the REU on is bigger, and needs it on.
+
+
+PAL and NTSC
+------------
+
+The C64 of Europe is PAL, with 50 frames per second. The one of America is
+NTSC, with 60, and its games may go wrong on a PAL one: too slow, or with a
+broken picture. With "Automatic" a game runs in NTSC if its file name says
+so, as in "Game (NTSC).prg"; all the others in PAL. You can also choose it.
+
+On AGA an NTSC game opens an NTSC screen, if you have that monitor in
+DEVS:Monitors. NTSC needs a bit more of the 68060: there are 60 frames in
+each second.
+
+
+The BASIC
+---------
+
+"Commodore BASIC" is a C64 that has just been switched on. Type your own
+programs, or put a disk in with the * of the keypad and use it:
+
+  LOAD"$",8        the directory; LIST shows it
+  LOAD"NAME",8     loads a program
+  SAVE"NAME",8     saves yours: the disk with it goes to the drawer Saves
+
+A saved state also keeps the program that you are writing.
 
 
 The memory expansion
@@ -293,7 +344,8 @@ Shell
 C64060 [FILE] <game> [AGA | RTG | WINDOW | OVERLAY] [SCALE <n>]
        [JOY1 | TWOJOYS] [TRUEDRIVE]
        [NOSOUND | PAULA | AHI | AMIGASID | USBSID | SIDBLASTER]
-       [SID8580] [VOLUME <n>] [REU] [PALETTE <name>] [SIDLOG <file>]
+       [SID8580] [VOLUME <n>] [REU] [PALETTE <name>] [PAL | NTSC]
+       [BUTTONUP] [BASIC] [STATE <file>] [SIDLOG <file>]
        [FRAMES <n>] [FAST]
 
 FILE          The game. Without it the window opens.
@@ -313,6 +365,10 @@ SID8580       The new SID.
 VOLUME        From 0 to 15.
 REU           The memory expansion, 16 MB.
 PALETTE       Default, Colodore or C64HQ.
+PAL, NTSC     The kind of C64.
+BUTTONUP      The second button of the joystick is up.
+BASIC         The BASIC, without any game.
+STATE         Starts from this state. The keys use it too.
 SIDLOG        Writes a report about the SID card in that file.
 FRAMES        Stops after so many frames and prints how fast it went.
 FAST          As fast as it can. To measure speed.
@@ -333,7 +389,7 @@ Known limits
 - A few disks play an animation while their own loader works, and that is
   too much for a 68060: some games go slower during that part. The
   cartridge versions have no such problem.
-- No .g64 disks, tapes or NTSC. The REU does not work together with an
+- No .g64 disks or tapes. The REU does not work together with an
   EasyFlash cartridge.
 
 
@@ -358,6 +414,13 @@ Many thanks to the beta testers:
 
 History
 -------
+
+1.5
+- Saved states: Left Amiga + S and Left Amiga + L.
+- NTSC, with 60 frames per second.
+- The second button of the joystick can be up, to jump.
+- Commodore BASIC: the C64 without any game.
+- It is free software now, under the GNU General Public License.
 
 1.4
 - Load + Run: a game from anywhere, without choosing its drawer first.

@@ -13,12 +13,12 @@ static void steals(void)
 {
 	struct vic *v = &C.v; u32 l = v->t - (v->cyc - 1); int k, x = C.clk - l, dma = v->dma, y = v->raster + (v->cyc == 1);
 	nbl = 0; if (y == LINES) y = 0;
-	if (x < 11) for (k = x < 0 ? 0 : 3; k < 8; k++) if (dma >> k & 1) addsteal(l + 2 * k - 9, l + 2 * k - 4);
+	if (x < 11) for (k = x < 0 ? 0 : 3; k < 8; k++) if (dma >> k & 1) addsteal(l + 54 + C.ntsc - LCYC + 2 * k, l + 59 + C.ntsc - LCYC + 2 * k);
 	if (x < 54 && isbad(y)) { int s = v->bafrom != 99 ? v->bafrom - 1 : x > 11 ? x : 11; addsteal(l + s, l + 54); }
 	if (v->cyc < 16) dma &= ~(v->ends & v->expf);     /* their last line ends in cycle 16 */
-	if (v->cyc < 56 && (k = v->r[0x15] & v->ysel[y & 255])) dma |= k;    /* on in cycle 55 */
-	if (dma) for (k = 0; k < 8; k++) if (dma >> k & 1) addsteal(l + 54 + 2 * k, l + 59 + 2 * k);
-	if (isbad(y + 1)) addsteal(l + 74, l + 117);
+	if (v->cyc < 56 + C.ntsc && (k = v->r[0x15] & v->ysel[y & 255])) dma |= k;    /* on in cycle 55 */
+	if (dma) for (k = 0; k < 8; k++) if (dma >> k & 1) addsteal(l + 54 + C.ntsc + 2 * k, l + 59 + C.ntsc + 2 * k);
+	if (isbad(y + 1)) addsteal(l + LCYC + 11, l + LCYC + 54);
 }
 
 #endif
@@ -129,7 +129,7 @@ static void tables(void)
 	int i, k;
 	for (i = 1; i < 256; i++) {     /* when the VIC reads these sprites */
 		u8 *p = C.sprbus[i]; int n = 0;
-		for (k = 0; k < 8; k++) if (i >> k & 1) { int s = 54 + 2 * k; if (n && s <= p[n * 2]) p[n * 2] = s + 5; else { n++; p[n * 2 - 1] = s; p[n * 2] = s + 5; } }
+		for (k = 0; k < 8; k++) if (i >> k & 1) { int s = 54 + C.ntsc + 2 * k; if (n && s <= p[n * 2]) p[n * 2] = s + 5; else { n++; p[n * 2 - 1] = s; p[n * 2] = s + 5; } }
 		p[0] = n;
 	}
 	for (i = 0; i < 256; i++) {
@@ -203,11 +203,11 @@ static void step(void)
  * bus is always free: several lines at once */
 static u32 lineend(void)
 {
-	struct vic *v = &C.v; u32 l = v->t - (v->cyc - 1) + 64; int y = v->raster + (v->cyc == 1), e = v->r[0x15];
+	struct vic *v = &C.v; u32 l = v->t - (v->cyc - 1) + LCYC + 1; int y = v->raster + (v->cyc == 1), e = v->r[0x15];
 	if (y == LINES) y = 0;
 	if (nbl || C.single || !v->vborder || v->exact || v->dma || v->disp || !y) return l;
-	if (y < 47) { while (y < 46 && !(v->ysel[++y] & e)) l += 63; }
-	else if (y > 251) while (y < LINES - 1 && !(v->ysel[++y & 255] & e)) l += 63;
+	if (y < 47) { while (y < 46 && !(v->ysel[++y] & e)) l += LCYC; }
+	else if (y > 251) while (y < LINES - 1 && !(v->ysel[++y & 255] & e)) l += LCYC;
 	return l;
 }
 void c64_line(void)
@@ -217,7 +217,7 @@ void c64_line(void)
 	C.blok = 0;
 	do {
 		u32 n; s32 d; int i;
-		if (!C.blok || C.v.exact || C.v.raster <= 0) { vic_sync(C.clk); steals(); C.blok = 1; if (!t) t = lineend(); else { u32 l = C.v.t - (C.v.cyc - 1) + 64; if ((s32)(t - l) > 0) t = l; } }
+		if (!C.blok || C.v.exact || C.v.raster <= 0) { vic_sync(C.clk); steals(); C.blok = 1; if (!t) t = lineend(); else { u32 l = C.v.t - (C.v.cyc - 1) + LCYC + 1; if ((s32)(t - l) > 0) t = l; } }
 		for (i = 0; i < nbl; i++) if ((s32)(bl[i].e - C.clk) > 0) break;
 		if (i < nbl) { C.bs = (s32)(bl[i].s - C.clk) > 0 ? bl[i].s : C.clk; C.be = bl[i].e; } else C.bs = C.be = C.clk + NEVER;
 		if (!C.evok || (s32)(C.ev - C.clk) <= 0) { vic_sync(C.clk); C.evok = 1; C.ev = c64_lines(); }
@@ -241,12 +241,16 @@ void c64_reset(void)
 	C.cpu.s = 0x1ff; C.cpu.p = 0x24; C.cpu.halt = 0; C.cpu.irq = C.cpu.nmi = 0; C.nmi = C.nmi_old = 0; { u8 *v = C.ram + 0xfffc + C.cpu.rdmap[7]; C.cpu.pc = v[0] | v[1] << 8; } cpu6502_setp(&C.cpu);
 	memset(C.sid, 0, 32); C.evok = C.blok = 0; reu_reset();
 }
+void c64_standard(int ntsc)
+{
+	C.ntsc = ntsc != 0; C.lcyc = ntsc ? 65 : 63; C.lines = ntsc ? 263 : 312; C.hz = ntsc ? 1022727 : 985248; C.mains = ntsc ? 17045 : 19656;
+}
 /* As when it is switched on: nothing of the last program may be left. A reset is
  * not enough, the KERNAL does not clear the memory */
 void c64_power(void)
 {
-	u8 *base = C.base; const u8 *bas = C.bas, *ker = C.ker, *chr = C.chr; int i, test = C.testing;
-	memset(&C, 0, sizeof C); C.testing = test; tables(); C.base = base; C.bas = bas; C.ker = ker; C.chr = chr;
+	u8 *base = C.base; const u8 *bas = C.bas, *ker = C.ker, *chr = C.chr; int i, test = C.testing, ntsc = C.ntsc;
+	memset(&C, 0, sizeof C); C.testing = test; c64_standard(ntsc); tables(); C.base = base; C.bas = bas; C.ker = ker; C.chr = chr;
 	C.ram = (u8 *)(((unsigned long)base + 255) & ~255UL);
 	for (i = 0; i < 65536; i++) C.ram[i] = (i >> 7 & 1) ? 0xff : 0;
 	memset(C.ram + 65536, 0, 131072); memset(C.ram + 131072 + 0xd000, 2, 4096); memcpy(C.ram + 65536 + 0xa000, bas, 8192); memcpy(C.ram + 65536 + 0xd000, chr, 4096); memcpy(C.ram + 65536 + 0xe000, ker, 8192);

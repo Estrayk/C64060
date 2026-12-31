@@ -2,8 +2,6 @@
 	xdef	_c64_line
 	xref	_vic_halt,_C,_vic_sync,_c64_lines,_c64_trap
 	include	"offs.i"
-LCYC	equ	63
-LINES	equ	312
 	section	code,code
 
 ; Between two opcodes: d6 = the time, d7 = where to end, a4-a3 = when the VIC has
@@ -226,7 +224,7 @@ steals:	move.l	VCYC(a5),d0
 	subq.l	#1,d0
 	bne.b	sl1
 	addq.l	#1,d1
-	cmp.l	#LINES,d1
+	cmp.l	LINES(a5),d1
 	bne.b	sl1
 	moveq	#0,d1
 sl1:	move.l	d6,d2
@@ -259,7 +257,8 @@ sl2:
 	beq.b	sl5
 sl4:
 	lea	(SPRBUS,a5,d0.l*8),a1
-	lea	-LCYC(a0),a2
+	move.l	a0,a2
+	sub.l	LCYC(a5),a2
 	bsr.w	spr
 sl5:	cmp.l	#54,d2
 	bge.b	sl8
@@ -279,7 +278,9 @@ sl7:	add.l	a0,d0
 	lea	54(a0),a1
 	move.l	a1,(a3)+
 sl8:	move.l	VCYC(a5),d0
-	cmp.l	#56,d0
+	move.l	d0,d4
+	sub.l	NTSC(a5),d4		; there the sprites are a cycle later
+	cmp.l	#56,d4
 	bge.b	sl10
 	cmp.l	#16,d0
 	bge.b	sl9
@@ -300,6 +301,8 @@ sl10:	tst.l	d3
 	beq.b	sl11
 	cmp.l	a4,a3
 	beq.b	sl11
+	tst.l	NTSC(a5)
+	bne.b	sl11
 	lea	54(a0),a6		; the bus is not free between a bad line and sprite 0
 	cmp.l	-4(a3),a6
 	bne.b	sl11
@@ -313,9 +316,10 @@ sl11:	bsr.w	spr
 sl12:	addq.l	#1,d1
 	bsr.w	isbad
 	bne.b	sl13
-	lea	74(a0),a1
+	move.l	LCYC(a5),d0
+	lea	11(a0,d0.l),a1
 	move.l	a1,(a3)+
-	lea	117(a0),a1
+	lea	54(a0,d0.l),a1
 	move.l	a1,(a3)+
 sl13:	subq.l	#1,d1
 	move.l	a3,d0
@@ -326,7 +330,8 @@ sl13:	subq.l	#1,d1
 	move.l	d2,BLOK(a5)
 ; and where to end: after this line; or in the border above and below, with no
 ; sprites, several lines at once: the bus is always free
-	lea	64(a0),a0
+	add.l	LCYC(a5),a0
+	addq.l	#1,a0
 	tst.l	d5
 	bne.b	le8
 	moveq	#1,d5
@@ -352,7 +357,8 @@ sl13:	subq.l	#1,d1
 	ble.b	le1
 	cmp.l	#251,d1
 	ble.w	good
-	move.l	#LINES-1,d2
+	move.l	LINES(a5),d2
+	subq.l	#1,d2
 le1:	cmp.l	d2,d1
 	bge.w	good
 	addq.l	#1,d1
@@ -360,7 +366,7 @@ le1:	cmp.l	d2,d1
 	move.b	(a1,d4.l),d0
 	and.b	d3,d0
 	bne.w	good
-	add.l	#LCYC,d7
+	add.l	LCYC(a5),d7
 	bra.b	le1
 le8:	move.l	d7,d0
 	sub.l	a0,d0

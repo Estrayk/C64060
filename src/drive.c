@@ -225,14 +225,16 @@ static int seen_at(u32 w)
 	return (D.clk | C15.clk ? 0 : 0x40) | (D.data | C15.data ? 0 : 0x80);
 }
 int drive_lines(void) { int v = seen_at(D.want); if (v != D.seen) { D.seen = v; C.cpu.idled = 0; } return v; }     /* it is not in the same round of its loop any more */
+/* cycles of the drive in one of the C64, * 65536 */
+#define SPEED (C.ntsc ? 64080 : 66517)
 /* up to the cycle t of the C64 */
 void drive_sync(u32 t)
 {
 	u32 d = t - D.last;
 	if (!D.awake || (s32)d <= 0) return;
 	D.last = t;
-	while (d > 60000) { D.want += 60898; D.frac += 0x4fe5; D.want += D.frac >> 16; D.frac &= 65535; d -= 60000; }        /* 1000000 / 985248 */
-	d = d * 66517 + D.frac; D.frac = d & 65535; D.want += d >> 16;
+	while (d > 60000) { D.want += C.ntsc ? 58666 : 60898; D.frac += C.ntsc ? 0xaaab : 0x4fe5; D.want += D.frac >> 16; D.frac &= 65535; d -= 60000; }        /* 1000000 / C.hz */
+	d = d * SPEED + D.frac; D.frac = d & 65535; D.want += d >> 16;
 	if ((s32)(D.want - D.t) > 0) go(D.want);
 	if (idle() && (s32)(D.want - D.chgt) > 0) { D.want = D.t; awake(0); }
 }
@@ -244,10 +246,10 @@ u32 c64_ahead(int n)
 	u32 now = C.end - n, d = now - D.last, w; s32 k;
 	if (!D.awake) return n;
 	if (C.stepping || (s32)d < 0 || d > 60000 || n > 60000) return 0;
-	w = D.want + ((d * 66517 + D.frac) >> 16);
+	w = D.want + ((d * SPEED + D.frac) >> 16);
 	if (seen_at(w) != D.seen) return 0;     /* it has not seen the last change yet */
-	if ((s32)(D.chgt - w) < 0) { D.ahead = 1; D.changed = 0; go(D.want + (((d + n) * 66517 + D.frac) >> 16)); D.ahead = 0; if (!D.changed) return n; D.changed = 0; }
-	k = ((s32)(D.chgt - w) * 252 >> 8) - 2;         /* in cycles of the C64, and not one too many */
+	if ((s32)(D.chgt - w) < 0) { D.ahead = 1; D.changed = 0; go(D.want + (((d + n) * SPEED + D.frac) >> 16)); D.ahead = 0; if (!D.changed) return n; D.changed = 0; }
+	k = ((s32)(D.chgt - w) * (C.ntsc ? 261 : 252) >> 8) - 2;         /* in cycles of the C64, and not one too many */
 	return k < 0 ? 0 : k > n ? n : k;
 }
 /* the C64 moves its lines: 1 = it pulls it down */
@@ -344,3 +346,15 @@ void drive_wait(u32 max) { u32 e = D.t + max; while ((s32)(e - D.t) > 0 && !idle
 /* links of the image are not the same: read this track again */
 void drive_newtrack(void) { drive_flush(); D.loaded = -1; }
 void drive_poke(int a, int v) { D.end = D.t + 1; D.cpu.cycles = 0; if (a < 0x800) D.mem[a] = v; else drive_write(a, v); }
+/* the drive; the track that it has under the head is read again from the disk */
+void drive_state(void)
+{
+	int on = D.mem != 0, loaded = D.loaded, half; ST(on); { u32 c = c64_now(); ST(c); if (st_load) ctime_set(c); } ST(C15);
+	if (!on) { if (st_load && D.mem) { const u8 *rom = D.rom; int a = D.always; memset(&D, 0, sizeof D); D.rom = rom; D.always = a; D.loaded = -1; booted = 0; } return; }
+	st_cpu(&D.cpu, cpud_getp, cpud_setp); st(D.mem, 0x800);
+	ST(D.t); ST(D.end); ST(D.want); ST(D.last); ST(D.frac); ST(D.next); ST(D.period); ST(D.pos); ST(D.len); ST(D.motor); ST(D.sync); ST(D.so); ST(D.half); ST(loaded); ST(D.latch); ST(D.v1); ST(D.v2); ST(D.wptime);
+	ST(D.atn); ST(D.clk); ST(D.data); ST(D.on); ST(D.awake); ST(D.seen); ST(D.watch); ST(D.ahead); ST(D.changed); ST(D.vt); ST(D.chgt); ST(D.old); ST(exact); ST(booted);
+	if (!st_load) return;
+	D.writing = D.gdirty = 0; D.loaded = -1;
+	if (loaded > 0 && IMG.img) { half = D.half; D.half = loaded; load_track(); D.half = half; }
+}

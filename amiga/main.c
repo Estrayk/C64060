@@ -34,14 +34,14 @@
 
 #include "ui.h"
 #include "games.h"
-static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (27.12.2026)"; unsigned long __stack = 65536;
+static const char version[] __attribute__((used)) = "$VER: " NAME " " VERSION " (31.12.2026)"; unsigned long __stack = 65536;
 void v_c2pm(const u32 *, u32 *, u32 *, u32 *, u32 *, u32, u32 *);
 int v_diff(const u32 *, u32 *);
 void v_chunkym(const u8 *, u8 *, const u16 *, u32);
 
 struct Library *P96Base, *LowLevelBase, *AslBase; struct Device *TimerBase;
-enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_REU, A_WINDOW, A_OVERLAY, A_SCALE, A_TWO, A_PALETTE, A_COUNT };
-#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K,REU/S,WINDOW/S,OVERLAY/S,SCALE/K/N,TWOJOYS/S,PALETTE/K"
+enum { A_FILE, A_AGA, A_RTG, A_FRAMES, A_FAST, A_JOY1, A_TRUE, A_NOSOUND, A_8580, A_VOLUME, A_PAULA, A_AHI, A_ASID, A_PICO, A_BLASTER, A_LOG, A_REU, A_WINDOW, A_OVERLAY, A_SCALE, A_TWO, A_PALETTE, A_PAL, A_NTSC, A_BUTTONUP, A_BASIC, A_STATE, A_COUNT };
+#define TEMPLATE "FILE,AGA/S,RTG/S,FRAMES/K/N,FAST/S,JOY1/S,TRUEDRIVE/S,NOSOUND/S,SID8580/S,VOLUME/K/N,PAULA/S,AHI/S,AMIGASID/S,USBSID/S,SIDBLASTER/S,SIDLOG/K,REU/S,WINDOW/S,OVERLAY/S,SCALE/K/N,TWOJOYS/S,PALETTE/K,PAL/S,NTSC/S,BUTTONUP/S,BASIC/S,STATE/K"
 static LONG arg[A_COUNT];
 static struct timerequest treq; static ULONG efreq;
 static struct MsgPort *tport;
@@ -147,21 +147,28 @@ static int open_display(int want)
 	rtg = windowed = 0;
 	if (want >= D_WINDOW) {
 		P96Base = OpenLibrary((STRPTR)"Picasso96API.library", 2);
-		height = WH; top = 31; sprintf(title[0], NAME " - %.60s", (char *)FilePart((STRPTR)playing));
+		height = WH; top = C.ntsc ? 23 : 31; sprintf(title[0], NAME " - %.60s", (char *)FilePart((STRPTR)playing));
 		if (!(win = ww_open(cfg.size + 1, want == D_OVERLAY, pal, IDCMP_RAWKEY | IDCMP_INACTIVEWINDOW | IDCMP_ACTIVEWINDOW | IDCMP_CLOSEWINDOW, title[0]))) return 0;
 		windowed = rtg = 1; memset(shadow, 0, sizeof shadow); redraw(); return 1;
 	}
 	if (want != 1 && (P96Base = OpenLibrary((STRPTR)"Picasso96API.library", 2))) rtg = (scr = card_screen()) != 0;
 	if (!rtg) {
-		ULONG id = PAL_MONITOR_ID | LORES_KEY; struct Rectangle clip = { 0, 0, 319, 255 };
+		ULONG id = PAL_MONITOR_ID | LORES_KEY; struct Rectangle clip = { 0, 0, 319, 255 }, most; int h = 256;
 		if (want == 2) return 0;
+		/* an NTSC C64 has 60 pictures per second, and so has an NTSC screen: 240 lines, nearly all that it can show.
+		 * Without that monitor, the same lines in the middle of a PAL one */
+		if (C.ntsc) {
+			h = 240;
+			if (!ModeNotAvailable(NTSC_MONITOR_ID | LORES_KEY) && QueryOverscan(id = NTSC_MONITOR_ID | LORES_KEY, &most, OSCAN_MAX)) { clip.MinY = most.MinY + (most.MaxY - most.MinY + 1 > h ? (most.MaxY - most.MinY + 1 - h) / 2 : 0); clip.MaxY = clip.MinY + h - 1; }
+			else id = PAL_MONITOR_ID | LORES_KEY, clip.MinY = 8, clip.MaxY = 247;
+		}
 		if (ModeNotAvailable(id)) id = LORES_KEY;
-		scr = OpenScreenTags(NULL, SA_DisplayID, id, SA_DClip, (ULONG)&clip, SA_Width, 320, SA_Height, 256, SA_Depth, 4, SA_VideoControl, (ULONG)border, SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Type, CUSTOMSCREEN, SA_Title, (ULONG)NAME, TAG_DONE);
+		scr = OpenScreenTags(NULL, SA_DisplayID, id, SA_DClip, (ULONG)&clip, SA_Width, 320, SA_Height, h, SA_Depth, 4, SA_VideoControl, (ULONG)border, SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Type, CUSTOMSCREEN, SA_Title, (ULONG)NAME, TAG_DONE);
 		if (!scr) return 0;
 		for (i = 0; i < 4; i++) planes[i] = scr->RastPort.BitMap->Planes[i];
 		rowbytes = scr->RastPort.BitMap->BytesPerRow;
 	}
-	height = rtg ? 240 : 256; top = rtg ? 31 : 23;
+	height = rtg || C.ntsc ? 240 : 256; top = rtg && !C.ntsc ? 31 : 23;      /* the last line of NTSC is 262 */
 	for (i = 0; i < 256; i++) pairs[i] = (i >> 4) << 8 | (i & 15);
 	win = OpenWindowTags(NULL, WA_CustomScreen, (ULONG)scr, WA_Left, 0, WA_Top, 0, WA_Width, scr->Width, WA_Height, scr->Height, WA_Backdrop, TRUE, WA_Borderless, TRUE, WA_Activate, TRUE, WA_RMBTrap, TRUE,
 		WA_SimpleRefresh, TRUE, WA_NoCareRefresh, TRUE, WA_IDCMP, IDCMP_RAWKEY | IDCMP_INACTIVEWINDOW | IDCMP_ACTIVEWINDOW, TAG_DONE);
@@ -263,7 +270,7 @@ static void show_message(void)
 }
 
 /* ---- keyboard and joystick ----------------------------------------------------- */
-static int newdisk, quit, paused, fast, port, two;       /* newdisk: 1 the user chooses it, 2 the next one */
+static int state, newdisk, quit, paused, fast, port, two;       /* newdisk: 1 the user chooses it, 2 the next one; state: 1 save, 2 load */
  static UBYTE down[128], held[128];
 /* Amiga key, C64 key: column * 8 + row; 64 + n: with shift */
 static const UBYTE keymap[][2] = {
@@ -285,7 +292,7 @@ static int stick(int unit, u8 *j)
 	ULONG p = ReadJoyPort(unit), t = p & JP_TYPE_MASK;
 	if (t != JP_TYPE_JOYSTK && t != JP_TYPE_GAMECTLR) return 0;
 	if (p & JPF_JOY_UP) *j |= 1; if (p & JPF_JOY_DOWN) *j |= 2; if (p & JPF_JOY_LEFT) *j |= 4; if (p & JPF_JOY_RIGHT) *j |= 8; if (p & JPF_BUTTON_RED) *j |= 16;
-	if (p & JPF_BUTTON_BLUE) C.keys[7] |= 16;
+	if (p & JPF_BUTTON_BLUE) { if (cfg.button2) *j |= 1; else C.keys[7] |= 16; }        /* up, for the games that jump with it; or the space */
 	return 1;
 }
 static void input(void)
@@ -302,6 +309,7 @@ static void input(void)
 			if (d && k == 0x5d) newdisk = 1;
 			if (d) alone = k == 0x66 && ontop();
 			else if (k == 0x66) { if (alone && ontop()) newdisk = 2; alone = 0; }
+			if (d && (k == 0x21 || k == 0x28) && down[0x66] && ontop()) { state = k == 0x21 ? 1 : 2; down[k] = held[k] = 0; }      /* left Amiga + S, L */
 			if (d && k == 0x5a) { showcpu = !showcpu; metered = 0; REDRAW }
 		} else if (cl == IDCMP_INACTIVEWINDOW) { paused = !windowed; memset(down, 0, 128); alone = 0; }     /* a window goes on */
 		else if (cl == IDCMP_CLOSEWINDOW) quit = 1;
@@ -331,6 +339,9 @@ static int infront(void) { return !windowed && IntuitionBase->FirstScreen == scr
 /* in a window the other programs work meanwhile */
 static void rest(LONG e) { if (e <= 0 || !tport) return; treq.tr_node.io_Command = TR_ADDREQUEST; treq.tr_time.tv_secs = 0; treq.tr_time.tv_micro = e; DoIO((struct IORequest *)&treq); }
 static void focus(void) { if (infront() && IntuitionBase->ActiveWindow != win) ActivateWindow(win); }
+
+/* what is played when there is no game */
+static const char basic[] = "BASIC";
 
 /* ---- a program ----------------------------------------------------------------- */
 static UBYTE *load(const char *n, LONG *z)
@@ -387,6 +398,7 @@ static void reu_open(const char *path)
 {
 	static char b[512], one[512]; int d = (char *)PathPart((STRPTR)path) - path, stem, k = 0, i; BPTR l; struct FileInfoBlock *f; const char *n = (char *)FilePart((STRPTR)path);
 	if (!(reu = AllocVec(REU, MEMF_ANY | MEMF_CLEAR))) { fail("There is no memory for the REU:\nit needs 16 MB in one piece."); return; }
+	if (path == basic) return;
 	stem = strrchr(n, '.') ? strrchr(n, '.') - n : (int)strlen(n);
 	if (d > 400) return;
 	memcpy(b, path, d); b[d] = 0; one[0] = 0;
@@ -430,6 +442,47 @@ static void change_disk(void)
 	if (blank) SetPointer(win, (UWORD *)blank, 1, 16, 0, 0);
 	ActivateWindow(win); memset(down, 0, 128); memset(held, 0, 128); redraw();
 }
+/* ---- saved states: States/<game>.state, or the file of STATE ------------------- */
+static BPTR statefile; static int put(const void *p, u32 n) { return Write(statefile, (APTR)p, n) == (LONG)n; }
+static void statename(char *b)
+{
+	char *p;
+	if (arg[A_STATE]) { strncpy(b, (char *)arg[A_STATE], 500); b[500] = 0; return; }
+	strcpy(b, "PROGDIR:States/"); strncat(b, (char *)FilePart((STRPTR)playing), 80); if ((p = strrchr(b, '.'))) *p = 0; strcat(b, ".state");
+}
+static void save_state(void)
+{
+	static char b[512], n[512]; BPTR l; int r; statename(b); strcpy(n, b); strcat(n, ".new");
+	if (!arg[A_STATE] && ((l = Lock((STRPTR)"PROGDIR:States", SHARED_LOCK)) || (l = CreateDir((STRPTR)"PROGDIR:States")))) UnLock(l);
+	if (!(statefile = Open((STRPTR)n, MODE_NEWFILE))) { state = 0; message("CAN'T WRITE THE STATE"); return; }
+	r = state_save(disk ? diskpath : "", put); if (!Close(statefile) && !r) r = 3;
+	if (!r) { DeleteFile((STRPTR)b); if (!Rename((STRPTR)n, (STRPTR)b)) r = 3; }        /* the old one is there until the new one is good */
+	if (r) DeleteFile((STRPTR)n);
+	if (r == 1) return;     /* the 1541 is writing: in the next frame */
+	state = 0; message(!r ? "STATE SAVED" : r == 2 ? "NO MEMORY FOR THE STATE" : "CAN'T WRITE THE STATE");
+}
+static void load_state(void)
+{
+	static char b[512]; UBYTE *s, *d; LONG z, z2; const char *why, *want; state = 0; statename(b);
+	if (!(s = load(b, &z))) { message("THERE IS NO SAVED STATE"); return; }
+	if (!(why = state_check(s, z, &want))) {
+		if (want[0] && !(disk && !strcasecmp(want, diskpath))) {        /* another disk was in the drive. If it is not where it was, it may be with the game */
+			int n = (char *)PathPart((STRPTR)playing) - playing; strncpy(b, want, sizeof b - 1);
+			if (!(d = load(b, &z2)) && n < 400) { memcpy(b, playing, n); b[n] = 0; if (AddPart((STRPTR)b, FilePart((STRPTR)want), sizeof b)) d = load(b, &z2); }
+			why = !d ? "CAN'T FIND ITS DISK" : disk_in(b, d, z2) ? 0 : "NOT A DISK IMAGE";
+		}
+		if (!why) why = state_load(s, z);
+	}
+	FreeVec(s); message(why ? why : "STATE LOADED");
+}
+/* Automatic: the name of the game tells it, as in "Game (NTSC).prg". One that is for both, or fixed, is for PAL */
+static int ntsc(const char *path)
+{
+	const char *p = (char *)FilePart((STRPTR)path); int n = 0;
+	if (cfg.video != V_AUTO) return cfg.video == V_NTSC;
+	for (; *p; p++) { if (!strncasecmp(p, "ntsc", 4)) n = 1; if (!strncasecmp(p, "pal", 3) || !strncasecmp(p, "fix", 3)) return 0; }
+	return n;
+}
 static void frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line(); }
 
 #ifdef PROF
@@ -452,11 +505,13 @@ static int run(const char *path, int want, ULONG limit)
 		if (a1 && z == 8192 && (a2 = load("PROGDIR:1541-e000.901229-05.bin", &z)) && z == 8192) { memcpy(dos, a1, 8192); memcpy(dos + 8192, a2, 8192); D15.rom = dos; }
 		if (a1) FreeVec(a1); if (a2) FreeVec(a2);
 	}
-	if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
+	if (!path) path = basic, prg = 0, z = 0;
+	else if (!(prg = load(path, &z)) || z < 3) { fail("Can't read that file."); return 20; }
 	if (!C.ram && !c64_init(rom[0], rom[1], rom[2])) { fail("No memory."); return 20; }
 	playing = path; C.v.show = 0; quit = paused = fast = 0; two = cfg.port == 3; port = two ? 2 : cfg.port; showcpu = cfg.meter; memset(down, 0, 128); memset(held, 0, 128); drawn = lines_ = 0;
-	reu_free(); disk_out(); drive_off(); D15.always = 0; cart_free(); c64_power(); if (cfg.reu) { reu_open(path); C.reu.mem = reu; } msgtime = newdisk = metered = ledtime = 0; memset(digits, 0, sizeof digits);
-	if (isdisk(z) && memcmp(prg, "C64 CART", 8)) {
+	reu_free(); disk_out(); drive_off(); D15.always = 0; cart_free(); c64_standard(ntsc(path)); c64_power(); if (cfg.reu) { reu_open(path); C.reu.mem = reu; } msgtime = state = newdisk = metered = ledtime = 0; memset(digits, 0, sizeof digits);
+	if (!prg) { c64_reset(); for (i = 0; i < 130; i++) frame(); }
+	else if (isdisk(z) && memcmp(prg, "C64 CART", 8)) {
 		if (!disk_in(path, prg, z)) { fail("This is not a disk image that I know."); return 20; }
 		c64_reset(); for (i = 0; i < 130; i++) frame();
 		if (cfg.drive) { D15.always = 1; ctime_set(C.clk); drive_on(); }
@@ -475,7 +530,7 @@ static int run(const char *path, int want, ULONG limit)
 	STRESSLOG("%s: display\n", FilePart((STRPTR)path));
 	if (!open_display(want)) { close_display(); disk_out(); fail(want >= D_WINDOW ? "Can't open the window." : "Can't open the screen."); return 20; }
 	memset(sb, 0, sizeof sb); memset(sn, 0, sizeof sn); memset(ss, 0, sizeof ss); C.v.shadow = shadow[0]; C.v.changed = dirty; C.v.top = top; C.v.height = height;
-	tick(); step = efreq / 50; step = (ULONG)((unsigned long long)efreq * 19656 / 985248);
+	tick(); step = (ULONG)((unsigned long long)efreq * (C.lcyc * C.lines) / C.hz); if (arg[A_STATE]) state = 2;
 	C.v.slow = 0; { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } t0 = due = mt = tick();
 #ifdef STRESS
 	ULONG mt0 = t0 >> 4;
@@ -489,6 +544,7 @@ static int run(const char *path, int want, ULONG limit)
 #endif
 		input();
 		if (newdisk) { snd_stop(); change_disk(); snd_start(); due = mt = tick(); mb = mn = md = 0; }
+		if (state) { snd_stop(); if (state == 1) save_state(); else load_state(); snd_start(); due = mt = tick(); mb = mn = md = 0; }
 		if (card_gone && !gone) { gone = 1; message("THE SID CARD WAS UNPLUGGED"); }
 		if (C.disk.needs && !warned) { warned = 1; message("THIS GAME NEEDS THE 1541 ROM"); }
 		if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) break;
@@ -554,7 +610,7 @@ static int ask(char *path, int size)
 	if (!path) { if (fr) FreeAslRequest(fr); fr = 0; return 0; }
 	if (!AslBase && !(AslBase = OpenLibrary((STRPTR)"asl.library", 37))) return 0;
 	if (n > 255) n = 255;
-	memcpy(d, playing, n); d[n] = 0;
+	memcpy(d, playing, n); d[n] = 0; if (playing == basic) strcpy(d, cfg.drawer);
 	if (!fr) fr = AllocAslRequestTags(ASL_FileRequest, ASLFR_TitleText, (ULONG)"Insert a disk", ASLFR_InitialDrawer, (ULONG)d, ASLFR_DoPatterns, TRUE, ASLFR_InitialPattern, (ULONG)"#?.(d64|d81)", ASLFR_InitialHeight, 220, TAG_DONE);
 	if (!fr || !AslRequestTags(fr, ASLFR_Window, (ULONG)win, TAG_DONE) || !fr->fr_File[0]) return 0;
 	strncpy(path, (char *)fr->fr_Drawer, size - 1); return AddPart((STRPTR)path, fr->fr_File, size);
@@ -588,14 +644,18 @@ int main(int argc, char **argv)
 	if (arg[A_REU]) cfg.reu = 1;
 	if (arg[A_PALETTE]) { int k; for (k = 0; k < PALETTES; k++) if (!strcasecmp((char *)arg[A_PALETTE], palette_name[k])) cfg.palette = k; }
 	if (arg[A_8580]) cfg.sid8580 = 1;
+	if (arg[A_PAL]) cfg.video = V_PAL;
+	if (arg[A_NTSC]) cfg.video = V_NTSC;
+	if (arg[A_BUTTONUP]) cfg.button2 = 1;
 	if (arg[A_VOLUME]) { LONG v = *(LONG *)arg[A_VOLUME]; cfg.volume = v < 0 ? 0 : v > 15 ? 15 : v; }
 	if (arg[A_FILE]) { strncpy(path, (char *)arg[A_FILE], sizeof path - 1); direct = 1; }
 	else if (!argc) {       /* from the Workbench, with the icon of a game */
 		struct WBStartup *w = (struct WBStartup *)argv;
 		if (w->sm_NumArgs > 1 && NameFromLock(w->sm_ArgList[1].wa_Lock, (STRPTR)path, sizeof path)) direct = AddPart((STRPTR)path, (STRPTR)w->sm_ArgList[1].wa_Name, sizeof path);
 	}
-	if (direct) rc = run(path, cfg.display, arg[A_FRAMES] ? *(LONG *)arg[A_FRAMES] : 0);
-	else { int k; while ((k = ui_choose())) run(k == 2 ? ui_file : cfg.game, cfg.display, 0); }
+	if (arg[A_BASIC]) rc = run(0, cfg.display, 0);
+	else if (direct) rc = run(path, cfg.display, arg[A_FRAMES] ? *(LONG *)arg[A_FRAMES] : 0);
+	else { int k; arg[A_STATE] = 0; while ((k = ui_choose())) run(k == 3 ? 0 : k == 2 ? ui_file : cfg.game, cfg.display, 0); }
 	reu_free(); ui_close(); ask(0, 0);
 	if (card_log) { BPTR f = Open((STRPTR)arg[A_LOG], MODE_NEWFILE); if (f) { Write(f, card_log, card_logn); Close(f); } FreeVec(card_log); }
 	if (AslBase) CloseLibrary(AslBase);

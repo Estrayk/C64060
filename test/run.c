@@ -36,11 +36,13 @@ static void scenes(void) { static int sc = -1, i; if (getenv("SCENE") && C.ram[0
 void __attribute__((noinline)) bench_frame(void) { u32 f = C.v.frames; while (C.v.frames == f) c64_line(); }
 static void dumps(void) { if (getenv("DDUMP") && D15.mem) { FILE *f = fopen(getenv("DDUMP"), "wb"); int i; fwrite(D15.mem, 1, 65536, f); fclose(f); printf("drive a %02x x %02x y %02x pc %04x motor %d so %d sync %d half %d fv %d atn %d clk %d/%d data %d/%d orb1 %02x v2 orb %02x\n", D15.cpu.a, D15.cpu.x, D15.cpu.y, D15.cpu.pc, D15.motor, D15.so, D15.sync, D15.half, D15.cpu.fv, D15.atn, D15.clk, C15.clk, D15.data, C15.data, D15.v1.orb, D15.v2.orb); for (i = 0; i < 16; i++) printf("%02x ", D15.mem[i]); puts(""); }
 	if (getenv("CDUMP")) { FILE *f = fopen(getenv("CDUMP"), "wb"); fwrite(C.ram, 1, 65536, f); fclose(f); } }
+static FILE *out_; static int put_(const void *p, u32 n) { return fwrite(p, 1, n, out_) == n; }
 int main(int c, char **v)
 {
 	int k;
 	if (!c64_init(rom(v[1], "basic"), rom(v[1], "kernal"), rom(v[1], "char"))) return 1;
 	if (!getenv("NO1541")) D15.rom = rom(v[1], "d1541"); D15.always = getenv("TRUEDRIVE") != 0;
+	if (getenv("NTSC")) { c64_standard(1); c64_power(); }
 	C.v.show = c > 2 && strcmp(v[3], "-") ? show : 0;
 	C.testing = !getenv("NOTEST"); C.single = !getenv("BATCH");
 	boot();
@@ -113,6 +115,17 @@ int main(int c, char **v)
 			}
 			k = sid_make(C.clk, o, 15, 0); volq_n = 0; fwrite(o, 2, k, f); }
 		fclose(f); return 0; }
+	if (c > 6 && !strcmp(v[2], "state")) {  /* state game frames more file: plays, saves, goes on, loads and goes on again: it has to be the same. FRESH: the state comes from the file, made by another run */
+		static u8 *b; static int z; int i, k, n = atoi(v[4]), m = atoi(v[5]), r; u32 sum[2] = { 0, 0 }, h; const char *w, *d; FILE *f; C.testing = 0; if (!start(v[3])) return 1;
+		C.v.show = diff; direct();
+		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; bench_frame(); }
+		if (!getenv("FRESH")) { out_ = fopen(v[6], "wb"); while ((r = state_save("", put_)) == 1) { bench_frame(); printf("wait "); } fclose(out_); if (r) { printf("save %d\n", r); return 1; } }
+		for (k = getenv("FRESH") != 0; k < 2; k++) {
+			if (k) { f = fopen(v[6], "rb"); b = malloc(20000000); z = fread(b, 1, 20000000, f); fclose(f); if ((w = state_check(b, z, &d)) || (w = state_load(b, z))) { printf("%s\n", w); return 1; } }
+			memset(shadow, 0, sizeof shadow); memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig);
+			for (i = 0; i < m; i++) { u32 x; C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i % 70 < 8) C.joy2 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; bench_frame(); if (!i) continue; for (h = x = 0; x < 312 * 40; x++) h = h * 31 + shadow[x / 40][x % 40]; for (x = 0; x < 16384; x++) h = h * 31 + ((u32 *)C.ram)[x]; h += C.clk; if (getenv("SHOW")) printf("%d %d %08x pc %04x clk %u ram %08x\n", k, i, h, C.cpu.pc, C.clk, ((u32 *)C.ram)[0]); sum[k] = sum[k] * 31 + h; }
+		}
+		printf("%s %08x %08x\n", sum[0] == sum[1] ? "same" : "DIFF", sum[0], sum[1]); return 0; }
 	if (c > 7 && !strcmp(v[2], "film")) {   /* film prg from to out always: the shadow of each frame, as on the Amiga */
 		int i, a = atoi(v[4]), n = atoi(v[5]); FILE *f = fopen(v[6], "wb"); C.testing = 0; if (!start(v[3])) return 1; C.v.show = diff; direct(); { memset(C.v.solid, 255, sizeof C.v.solid); memset(C.v.linesig, 0, sizeof C.v.linesig); } C.v.always = atoi(v[7]); C.single = getenv("BATCH") == 0;
 		for (i = 0; i < n; i++) { C.joy2 = C.joy1 = 255; memset(C.keys, 0, 8); if (i > 200 && i % 100 < 8) C.joy2 = 0xef; if (i > 200 && i % 100 > 50 && i % 100 < 58) C.joy1 = 0xef; if (i % 100 > 30 && i % 100 < 36) C.keys[7] = 16; if (getenv("NOKEYS")) { C.joy1 = C.joy2 = 255; C.keys[7] = 0; } else if (i > 1500 && i / 40 % 5 < 4) C.joy2 &= ~(1 << i / 40 % 5); if (getenv("TRACE") && i >= a) { int q, z; u32 h; for (q = 0; q < 312; q++) { c64_line(); for (z = h = 0; z < 16384; z++) h = h * 31 + ((u32 *)C.ram)[z]; printf("%d.%d clk %u pc %04x a %02x x %02x y %02x cia %d irq %02x ss %02x sb %02x ram %08x\n", i, C.v.raster, C.clk, C.cpu.pc, C.cpu.a, C.cpu.x, C.cpu.y, C.c1.t[0].cnt, C.v.irq, C.v.coll_ss, C.v.coll_sb, h); } } else { clock_t t0 = clock(); u32 k0 = C.clk; bench_frame(); if (getenv("SLOWF") && clock() - t0 > 60000) printf("frame %d: %d ms, %u cycles, pc %04x\n", i, (int)((clock() - t0) / 1000), C.clk - k0, C.cpu.pc); } send(); if (i >= a) fwrite(screen, 1, sizeof screen, f); }

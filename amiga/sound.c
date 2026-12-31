@@ -45,7 +45,7 @@ static void WriteBits(struct tcore *c, ULONG b) { register struct Library *a6 __
 static void out(const UBYTE *p) { if (zorro) zorro_write(p); else WriteRegs(core, (UBYTE *)p); }
 u32 snd_now(void) { struct EClockVal e; ReadEClock(&e); return e.ev_lo; }
 
-/* when a cycle of the C64 has to sound: freq / 985248, in 16.16 */
+/* when a cycle of the C64 has to sound: freq / C.hz, in 16.16 */
 static u32 ratio, cycles;
 static inline u32 when(u32 t) { s32 d = t - anchor_c; return anchor_e + (d < 0 ? -(s32)(((u32)-d * ratio + 32768) >> 16) : ((u32)d * ratio + 32768) >> 16); }
 
@@ -114,7 +114,7 @@ static u32 qfrom, qto; static int follow, quiet[3];
 static void talk(u32 c0, u32 c1, int voices)
 {
 	int i, k, n, out = 0; u32 step, t = c0; s32 v = lastvol << 8; const struct sidev *q = volq, *e = volq + volq_n; BYTE *d;
-	sfrac += (u32)((unsigned long long)(c1 - c0) * (freq * 5 / PER) * 65536 / 985248); n = sfrac >> 17 << 1; sfrac -= (u32)n << 16;
+	sfrac += (u32)((unsigned long long)(c1 - c0) * (freq * 5 / PER) * 65536 / C.hz); n = sfrac >> 17 << 1; sfrac -= (u32)n << 16;
 	if (n > BUFLEN) n = BUFLEN; if (!n) return;
 	for (i = 0; i < BUFS; i++) if (busy[i]) { if (CheckIO((struct IORequest *)aio[i][0]) && CheckIO((struct IORequest *)aio[i][1])) { for (k = 0; k < 2; k++) WaitIO((struct IORequest *)aio[i][k]); busy[i] = 0; } else out++; }
 	if (out >= BUFS - 1) { snd_gaps++; return; }            /* it goes behind */
@@ -169,7 +169,7 @@ void snd_done(u32 c0, u32 c1)
 int snd_open(ULONG e, int m, int how)
 {
 	if (how == SND_PAULA || how == SND_AHI) return soft = soft_open(how == SND_AHI, m);
-	freq = e; ratio = (u32)((unsigned long long)freq * 65536 / 985248); cycles = (u32)((unsigned long long)985248 * 65536 / freq); model = m;
+	freq = e; ratio = (u32)((unsigned long long)freq * 65536 / C.hz); cycles = (u32)((unsigned long long)C.hz * 65536 / freq); model = m;
 	if (how == SND_PICO || how == SND_BLASTER) { if (!card_open(how)) return 0; usb = how; snd_silence(); return 1; }
 	if (how == SND_ASID) { if (!zorro_open()) return 0; zorro = 1; goto timer; }
 	card_why = "NO SOUND: I NEED A TRINITY";

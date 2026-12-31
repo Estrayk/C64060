@@ -65,6 +65,7 @@ static void g_vectors(int on)
 }
 /* its flash is a serial one, as the W25Q: a program can read it and write in it bit by bit */
 static struct { u8 cs, clk, out, on, cmd, in, bits, left, byte, talks; int n; u32 a; } F;
+static u8 f_out;                /* the byte that goes out */
 static void g_changed(u32 a) { int b = a >> 13; G.dirty[b] = 1; if (G.tag[b & (PLACES - 1)] == b) { G.tag[b & (PLACES - 1)] = -1; if ((G.bank & (G.n - 1)) == b) g_bank(G.bank); } }
 static void f_erase(u32 a, u32 z) { u32 i; a &= (G.n << 13) - 1; a &= ~(z - 1); memset(G.data + a, 0xff, z); for (i = 0; i < z; i += 8192) g_changed(a + i); if (z < 8192) g_changed(a); }
 static int f_size(void) { return G.n == 256 ? 0x15 : G.n == 512 ? 0x16 : G.n == 1024 ? 0x17 : 0x18; }
@@ -103,7 +104,7 @@ static void flash(int cs, int clk, int in)
 	}
 	if (!F.cs) { F.cs = 1; F.n = F.bits = F.left = F.talks = 0; was = clk; }
 	if (clk && !was) { F.in = F.in << 1 | in; if (++F.bits == 8) { F.bits = 0; f_byte(F.in); } }
-	else if (!clk && was && F.talks) { static u8 o; if (!F.left) { o = f_next(); F.left = 8; } F.left--; F.out = o >> F.left & 1; }
+	else if (!clk && was && F.talks) { if (!F.left) { f_out = f_next(); F.left = 8; } F.left--; F.out = f_out >> F.left & 1; }
 }
 
 /* ---- what changes and has to be saved, in pieces of 8K with two numbers. 0: there is no such one */
@@ -247,4 +248,18 @@ int cart_read(int a)
 	if (K.type == GMOD3 && a < 0xdf00) { a &= 0xff; return a == 8 ? G.bank >> 8 : a ? 0xff : G.ctl & 0x80 ? F.out << 7 | 0x7f : G.bank & 255; }
 	if ((K.type == DINAMIC || K.type == SYSTEM3) && a < 0xdf00) { setbank(a & 63); return 0; }
 	return 0xff;
+}
+/* the kind of cartridge goes first, to know if a state is of this one */
+int cart_same(const u8 *p) { int k[3]; memcpy(k, p, sizeof k); return k[0] == K.type && k[1] == K.banks && k[2] == G.n; }
+void cart_state(void)
+{
+	int t = K.type, n = K.banks, g = G.n, vec, i;
+	if (st_load) g_vectors(0);
+	ST(t); ST(n); ST(g); if (K.type < 0) return;
+	vec = G.vec; ST(off); ST(E); ST(K.bank); ST(K.game); ST(K.exrom); ST(K.fstate); ST(K.fid); ST(G.bank); ST(G.ctl); ST(vec); ST(G.was[0]); ST(F); ST(f_out);
+	if (K.type == EASY) st(slot(0, 0xdf00), 256);
+	if (!st_load || K.type != GMOD3) return;
+	for (i = 0; i < PLACES; i++) G.tag[i] = -1;
+	if (vec) { u8 w[8]; memcpy(w, G.was[0], 8); g_vectors(1); memcpy(G.was[0], w, 8); }     /* what was under them in the RAM; the RAM comes later */
+	g_bank(G.bank);
 }

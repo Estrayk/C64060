@@ -154,7 +154,7 @@ void card_silence(void)
 }
 void card_start(const u8 *regs) { if (!dev) return; reap(1); next = 0; resync = 1; bad = 0; memcpy(sid, regs, 25); busy_e = snd_now(); }
 
-/* A frame. v: the volumes. The clock is in cycles of the C64: anchor_c sounds at anchor_e, and k is 65536 * 985248 / the E clock */
+/* A frame. v: the volumes. The clock is in cycles of the C64: anchor_c sounds at anchor_e, and k is 65536 * C.hz / the E clock */
 #define SERIAL 10089            /* 40 microseconds in cycles, * 256 */
 #define WRITES 1200             /* and 48 milliseconds at most */
 void card_frame(const struct sidev *v, int nv, u32 anchor_c, u32 anchor_e, u32 k)

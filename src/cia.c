@@ -1,7 +1,7 @@
 /* cia.c - MOS 6526, one cycle after another (reference) */
 #include <string.h>
 #include "c64.h"
-void cia_reset(struct cia *c) { u32 n = c->now; u8 o = c->old; memset(c, 0, sizeof *c); c->now = n; c->old = o; c->t[0].latch = c->t[1].latch = 0xffff; c->t[0].cnt = c->t[1].cnt = 0xffff; c->tod[3] = 1; c->line_t = NEVER; c->todnext = n - n % 19656 + 19656; }
+void cia_reset(struct cia *c) { u32 n = c->now; u8 o = c->old; memset(c, 0, sizeof *c); c->now = n; c->old = o; c->t[0].latch = c->t[1].latch = 0xffff; c->t[0].cnt = c->t[1].cnt = 0xffff; c->tod[3] = 1; c->line_t = NEVER; c->todnext = n - n % C.mains + C.mains; }
 
 static void setline(struct cia *c, u32 t) { if (!c->line) { C.evok = 0; c->nxtok = 0; c->line = 1; c->line_t = t + 1; if (c == &C.c2 && !C.restore) { C.nmi = 1; C.nmi_t = t + 1; } } }
 
@@ -147,7 +147,7 @@ static void sync(struct cia *c, u32 t)
 		if (irq) setline(c, c->now);
 		if ((c->icr & c->mask & 31) && !c->line) c->icr1 = 1;
 		c->now++;
-		if (c->now == c->todnext) { c->todnext += 19656; tod_tick(c); }
+		if (c->now == c->todnext) { c->todnext += C.mains; tod_tick(c); }
 		}
 	}
 }
@@ -210,4 +210,9 @@ void cia_write(struct cia *c, int r, int v, u32 t)
 		break; }
 	}
 	r &= 15; if (r >= 4 && (c->mask || (r & 15) == 13)) { c->nxtok = 0; c64_irqsched(); }       /* the ports change nothing */
+}
+void cia_state(struct cia *c)
+{
+	ST(c->pra); ST(c->prb); ST(c->ddra); ST(c->ddrb); ST(c->icr); ST(c->mask); ST(c->cra); ST(c->crb); ST(c->sdr); ST(c->line); ST(c->old); ST(c->t); ST(c->now); ST(c->line_t); ST(c->icr1);
+	ST(c->tod); ST(c->alarm); ST(c->todl); ST(c->todlatch); ST(c->todstop); ST(c->todtick); ST(c->sdrsh); ST(c->sdrbits); ST(c->cnt1); ST(c->todnext);
 }
