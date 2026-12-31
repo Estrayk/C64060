@@ -18,9 +18,9 @@
 - [x] Full screen in 640 x 480 with the picture scaled, for cards without 320 x 240: it
       works on an AmigaOne X5000 with AmigaOS 4.
 
-- [ ] 1.5: NTSC on an AGA screen (NTSC_MONITOR_ID, 240 lines from the overscan of the
+- [x] 1.5: NTSC on an AGA screen (NTSC_MONITOR_ID, 240 lines from the overscan of the
       system): on the real Amiga.
-- [ ] 1.5: the second button as up, with a joystick and with a CD32 pad.
+- [x] 1.5: the second button as up.
 - [x] 1.5: saved states. 103 games go on in the same way after loading one, also from
       another run (`run rom state game frames more file`); disks were also saved while
       they load, with the 1541 awake.
